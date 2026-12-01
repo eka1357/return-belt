@@ -139,7 +139,10 @@ function snapshotRunValues(run) {
 }
 
 function riveterCellsFor(run) {
-  return [...run.config.riveterCells];
+  const cells = [...run.config.riveterCells];
+  const second = run.defenders.secondRiveterCell;
+  if (second !== null && !cells.includes(second)) cells.push(second);
+  return cells.sort((a, b) => a - b);
 }
 
 function buildShiftState(run) {
@@ -191,7 +194,13 @@ function summarize(run) {
 }
 
 function applyShiftEndBonuses(run) {
-  // Defender effects at shift end are added with the defenders.
+  // Chute net: the first bolt scrapped this shift is banked at shift end.
+  const s = run.shift;
+  if (run.defenders.chuteNet && s.counters.scraps > 0 && s.chuteNetBanks === 0) {
+    s.chuteNetBanks = 1;
+    run.wallet += 1;
+    run.score += 1;
+  }
 }
 
 function finishShift(run) {
@@ -319,8 +328,34 @@ export function evaluateShift(state) {
  * @param {{cell?: number}} [options]  `cell` is required for secondRiveter.
  * @returns {{ok: true} | {ok: false, reason: string}}
  */
-export function buyDefender(state, defender, options) {
-  throw new Error('buyDefender: defenders land in the next commit');
+export function buyDefender(state, defender, options = {}) {
+  const run = state;
+  const cfg = run.config;
+  if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };
+  if (!['secondRiveter', 'chuteNet', 'doorPlate'].includes(defender)) {
+    return { ok: false, reason: 'unknown_defender' };
+  }
+  const owned =
+    defender === 'secondRiveter' ? run.defenders.secondRiveterCell !== null : run.defenders[defender];
+  if (owned) return { ok: false, reason: 'already_owned' };
+  const cost = cfg.costs[defender];
+  if (run.wallet < cost) return { ok: false, reason: 'not_enough_bolts' };
+
+  if (defender === 'secondRiveter') {
+    const cell = options.cell;
+    if (!cfg.secondRiveterCells.includes(cell) || cfg.riveterCells.includes(cell)) {
+      return { ok: false, reason: 'invalid_cell' };
+    }
+    run.defenders.secondRiveterCell = cell;
+  } else if (defender === 'doorPlate') {
+    if (run.hearts >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };
+    run.defenders.doorPlate = true;
+    run.hearts = Math.min(cfg.maxHearts, run.hearts + 1);
+  } else {
+    run.defenders.chuteNet = true;
+  }
+  run.wallet -= cost;
+  return { ok: true };
 }
 
 /**
