@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Return Belt — Mobile Prototype</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <!-- Compact Top HUD -->
+      <header class="top-bar">
+        <div class="mode-pills" id="modePills">
+          <button type="button" class="pill-btn active" data-enc="A">A</button>
+          <button type="button" class="pill-btn" data-enc="B">B</button>
+          <button type="button" class="pill-btn" data-mode="shuffled">Shuffled</button>
+        </div>
+
+        <div class="playtest-badge hidden" id="playtestBadge">
+          <span id="shiftLabel">SHIFT 1 / 6</span>
+          <span class="seed-tag" id="seedLabel">SEED 101</span>
+        </div>
+
+        <div class="hud-right">
+          <div class="beat-chip">
+            <span id="beatText">BEAT 0</span>
+            <div class="beat-progress-track">
+              <div class="beat-progress-fill" id="beatProgressFill"></div>
+            </div>
+          </div>
+          <button type="button" class="icon-btn" id="muteBtn" aria-label="Toggle sound">
+            SFX
+          </button>
+          <button type="button" class="icon-btn" id="labBtn" aria-label="Open lab tools">
+            Lab
+          </button>
+        </div>
+      </header>
+
+      <!-- Live SVG Workshop -->
+      <section class="stage-wrap" aria-label="Workshop conveyor">
+        <svg
+          id="workshopSvg"
+          class="workshop-svg"
+          viewBox="0 0 440 270"
+          role="img"
+          aria-label="Return Belt seven-cell conveyor workshop"
+        ></svg>
+      </section>
+
+      <!-- Lever State & 4-Beat Cycle Strip -->
+      <section class="cycle-strip" aria-label="Reverse pulse and rearm status">
+        <div class="cycle-top">
+          <span class="phase-pill phase-ready" id="phasePill">READY</span>
+          <span class="mini-stats" id="miniStats">TILL 0/1 · HITS 0</span>
+        </div>
+        <div class="cycle-segments" id="cycleSegments">
+          <div class="seg" data-seg="rev1">REV 1</div>
+          <div class="seg" data-seg="rev2">REV 2</div>
+          <div class="seg" data-seg="rearm1">REARM 1</div>
+          <div class="seg" data-seg="rearm2">REARM 2</div>
+        </div>
+      </section>
+
+      <!-- Single Large Thumb Reverse Lever -->
+      <section class="controls-wrap">
+        <button type="button" class="reverse-btn" id="reverseBtn">
+          <span class="rev-main" id="revBtnMain">◀◀ REVERSE</span>
+          <span class="rev-sub" id="revBtnSub">2 backward beats · 2 forward rearm</span>
+        </button>
+      </section>
+
+      <!-- Result Overlay -->
+      <section class="overlay hidden" id="resultOverlay" aria-live="polite">
+        <div class="result-card">
+          <div class="result-header">
+            <span class="verdict-badge" id="verdictBadge">OUTCOME</span>
+            <span class="tap-summary" id="tapSummary">Taps: None</span>
+          </div>
+          <h2 class="result-title" id="resultTitle">Shift Complete</h2>
+
+          <div class="outcome-rows">
+            <div class="outcome-row" id="raiderOutcomeRow">
+              <span class="outcome-label">RAIDER / WORKSHOP</span>
+              <span class="outcome-value" id="raiderOutcomeVal">—</span>
+            </div>
+            <div class="outcome-row" id="boltOutcomeRow">
+              <span class="outcome-label">BOLT / CARGO</span>
+              <span class="outcome-value" id="boltOutcomeVal">—</span>
+            </div>
+          </div>
+
+          <div class="result-actions">
+            <button type="button" class="action-btn primary" id="retryBtn">
+              ↻ Retry Same Setup
+            </button>
+            <button type="button" class="action-btn secondary" id="nextBtn">
+              Next →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Playtest End Overlay -->
+      <section class="overlay hidden" id="playtestDoneOverlay">
+        <div class="result-card">
+          <span class="verdict-badge badge-neutral">SESSION COMPLETE</span>
+          <h2 class="result-title">All 6 Shifts Finished</h2>
+          <p class="done-note">
+            Ask once: <strong>“What changed your decision?”</strong><br />
+            Then hand the phone back or open Lab to inspect recorded runs.
+          </p>
+          <div class="result-actions">
+            <button type="button" class="action-btn primary" id="doneOpenLabBtn">
+              Open Lab & Telemetry
+            </button>
+            <button type="button" class="action-btn secondary" id="doneRestartBtn">
+              New Playtest Run
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Collapsible Lab & Verification Drawer -->
+      <aside class="lab-drawer hidden" id="labDrawer" aria-label="Lab and verification drawer">
+        <div class="lab-header">
+          <h2>Workshop Lab & Verifier</h2>
+          <button type="button" class="icon-btn" id="closeLabBtn">Close</button>
+        </div>
+
+        <div class="lab-body">
+          <div class="lab-section">
+            <h3>Encounter / Test Mode</h3>
+            <div class="lab-grid">
+              <button type="button" class="lab-pill" data-lab-enc="A">Fixture A</button>
+              <button type="button" class="lab-pill" data-lab-enc="B">Fixture B</button>
+              <button type="button" class="lab-pill" data-lab-enc="EASY_A">Control Easy A</button>
+              <button type="button" class="lab-pill" data-lab-enc="EASY_B">Control Easy B</button>
+              <button type="button" class="lab-pill" data-lab-enc="U1">Unseen U1</button>
+              <button type="button" class="lab-pill" data-lab-enc="U2">Unseen U2</button>
+            </div>
+            <div class="lab-row">
+              <label for="seedInput">Seed:</label>
+              <input id="seedInput" type="number" value="101" min="1" max="999999" />
+              <button type="button" class="small-btn" id="startPlaytestBtn">
+                Start Blind 6-Shift
+              </button>
+            </div>
+          </div>
+
+          <div class="lab-section">
+            <h3>Clock Pace & Ruleset</h3>
+            <div class="lab-row">
+              <label for="paceSelect">Beat Pace:</label>
+              <select id="paceSelect">
+                <option value="1500">1500ms (Slow)</option>
+                <option value="1200" selected>1200ms (Standard)</option>
+                <option value="900">900ms (Fast)</option>
+              </select>
+            </div>
+            <div class="lab-row">
+              <label for="rulesetSelect">Lever Rules:</label>
+              <select id="rulesetSelect">
+                <option value="committed" selected>Committed Pulse (2B + 2F)</option>
+                <option value="free_toggle">Free Toggle (Diagnostic)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="lab-section">
+            <div class="section-head">
+              <h3>Rules Verification (Live Engine)</h3>
+              <button type="button" class="small-btn" id="runVerifyBtn">Run Check</button>
+            </div>
+            <div id="verifyOutput" class="verify-box"></div>
+          </div>
+
+          <div class="lab-section">
+            <div class="section-head">
+              <h3>Recorded Telemetry (<span id="telemetryCount">0</span>)</h3>
+              <div class="btn-group">
+                <button type="button" class="small-btn" id="copyTelemetryBtn">Copy JSON</button>
+                <button type="button" class="small-btn" id="downloadTelemetryBtn">Download</button>
+                <button type="button" class="small-btn danger" id="clearTelemetryBtn">Clear</button>
+              </div>
+            </div>
+            <div id="telemetryList" class="telemetry-list"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <script type="module" src="./src/app/main.js"></script>
+  </body>
+</html>
