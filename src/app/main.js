@@ -50,13 +50,16 @@ const retryBtn = document.getElementById('retryBtn');
 const nextBtn = document.getElementById('nextBtn');
 
 const playtestDoneOverlay = document.getElementById('playtestDoneOverlay');
-const doneOpenLabBtn = document.getElementById('doneOpenLabBtn');
-const doneRestartBtn = document.getElementById('doneRestartBtn');
 
 const labDrawer = document.getElementById('labDrawer');
 const closeLabBtn = document.getElementById('closeLabBtn');
 const seedInput = document.getElementById('seedInput');
 const startPlaytestBtn = document.getElementById('startPlaytestBtn');
+const newTesterBtn = document.getElementById('newTesterBtn');
+const newTesterConfirm = document.getElementById('newTesterConfirm');
+const newTesterConfirmText = document.getElementById('newTesterConfirmText');
+const confirmNewTesterBtn = document.getElementById('confirmNewTesterBtn');
+const cancelNewTesterBtn = document.getElementById('cancelNewTesterBtn');
 const paceSelect = document.getElementById('paceSelect');
 const rulesetSelect = document.getElementById('rulesetSelect');
 const runVerifyBtn = document.getElementById('runVerifyBtn');
@@ -66,6 +69,10 @@ const telemetryList = document.getElementById('telemetryList');
 const copyTelemetryBtn = document.getElementById('copyTelemetryBtn');
 const downloadTelemetryBtn = document.getElementById('downloadTelemetryBtn');
 const clearTelemetryBtn = document.getElementById('clearTelemetryBtn');
+const jsonExportModal = document.getElementById('jsonExportModal');
+const jsonExportTextarea = document.getElementById('jsonExportTextarea');
+const selectAllJsonBtn = document.getElementById('selectAllJsonBtn');
+const closeJsonModalBtn = document.getElementById('closeJsonModalBtn');
 
 const renderer = new WorkshopRenderer(workshopSvg);
 
@@ -117,6 +124,7 @@ function updateTopBar() {
   const isPlaytest = appState.appMode === 'playtest';
   modePills.classList.toggle('hidden', isPlaytest);
   playtestBadge.classList.toggle('hidden', !isPlaytest);
+  labBtn.classList.toggle('hidden', isPlaytest);
 
   if (isPlaytest) {
     shiftLabel.textContent = `SHIFT ${appState.shiftIndex + 1} / ${appState.playlist.length}`;
@@ -150,7 +158,7 @@ function updateLeverAndCycleUi(nowMs) {
   beatText.textContent = `BEAT ${s.beat}`;
   miniStats.textContent = `TILL ${s.counters.banks}/${totalBolts} · HITS ${s.counters.hits}`;
 
-  // Determine active segment in the 2B + 2F cycle
+  // Determine active segment in the 2B + 2F cycle from the beat currently animating
   const segs = {
     rev1: cycleSegments.querySelector('[data-seg="rev1"]'),
     rev2: cycleSegments.querySelector('[data-seg="rev2"]'),
@@ -161,31 +169,52 @@ function updateLeverAndCycleUi(nowMs) {
     el.classList.remove('active-rev', 'active-rearm', 'done');
   });
 
+  const lastLog = s.beatLog.length > 0 ? s.beatLog[s.beatLog.length - 1] : null;
+  const animIsRev1 = Boolean(lastLog && lastLog.direction < 0 && lastLog.phaseBefore === 'ready');
+  const animIsRev2 = Boolean(lastLog && lastLog.direction < 0 && lastLog.phaseBefore === 'reversing');
+  const animIsRearm1 = Boolean(
+    lastLog && lastLog.direction > 0 && lastLog.phaseBefore === 'rearming' && lastLog.phaseAfter === 'rearming'
+  );
+  const animIsRearm2 = Boolean(
+    lastLog && lastLog.direction > 0 && lastLog.phaseBefore === 'rearming' && lastLog.phaseAfter === 'ready'
+  );
+  const tapAcceptedNow = s.phase === 'ready';
+
   if (appState.ruleset === 'free_toggle') {
     phasePill.className = 'phase-pill phase-ready';
     phasePill.textContent = appState.armedTap ? 'ARMED (TOGGLE)' : 'FREE TOGGLE';
-  } else if (appState.armedTap && s.phase === 'ready') {
-    phasePill.className = 'phase-pill phase-armed';
-    phasePill.textContent = 'ARMED · NEXT BEAT';
-  } else if (s.phase === 'reversing') {
-    phasePill.className = 'phase-pill phase-reversing';
-    phasePill.textContent = 'PULSE ACTIVE';
-    segs.rev1.classList.add('done');
-    segs.rev2.classList.add('active-rev');
-  } else if (s.phase === 'rearming') {
-    phasePill.className = 'phase-pill phase-rearming';
-    phasePill.textContent = `REARMING (${s.phaseBeatsLeft} LEFT)`;
-    segs.rev1.classList.add('done');
-    segs.rev2.classList.add('done');
-    if (s.phaseBeatsLeft === 2) {
+  } else {
+    if (animIsRev1) {
+      segs.rev1.classList.add('active-rev');
+    } else if (animIsRev2) {
+      segs.rev1.classList.add('done');
+      segs.rev2.classList.add('active-rev');
+    } else if (animIsRearm1) {
+      segs.rev1.classList.add('done');
+      segs.rev2.classList.add('done');
       segs.rearm1.classList.add('active-rearm');
-    } else {
+    } else if (animIsRearm2) {
+      segs.rev1.classList.add('done');
+      segs.rev2.classList.add('done');
       segs.rearm1.classList.add('done');
       segs.rearm2.classList.add('active-rearm');
     }
-  } else {
-    phasePill.className = 'phase-pill phase-ready';
-    phasePill.textContent = 'READY';
+
+    if (tapAcceptedNow) {
+      if (appState.armedTap) {
+        phasePill.className = 'phase-pill phase-armed';
+        phasePill.textContent = 'ARMED · NEXT BEAT';
+      } else {
+        phasePill.className = 'phase-pill phase-ready';
+        phasePill.textContent = 'READY';
+      }
+    } else if (lastLog && lastLog.direction < 0) {
+      phasePill.className = 'phase-pill phase-reversing';
+      phasePill.textContent = 'PULSE ACTIVE';
+    } else {
+      phasePill.className = 'phase-pill phase-rearming';
+      phasePill.textContent = `REARMING (${s.phaseBeatsLeft} LEFT)`;
+    }
   }
 
   // Lever button state
@@ -211,7 +240,7 @@ function updateLeverAndCycleUi(nowMs) {
     return;
   }
 
-  if (s.phase === 'ready') {
+  if (tapAcceptedNow) {
     if (appState.armedTap) {
       reverseBtn.classList.add('armed');
       revBtnMain.textContent = '◀◀ ARMED FOR NEXT BEAT';
@@ -220,7 +249,7 @@ function updateLeverAndCycleUi(nowMs) {
       revBtnMain.textContent = '◀◀ REVERSE';
       revBtnSub.textContent = '2 backward beats · 2 forward rearm';
     }
-  } else if (s.phase === 'reversing') {
+  } else if (lastLog && lastLog.direction < 0) {
     reverseBtn.classList.add('locked-rev');
     revBtnMain.textContent = rejectFlash ? 'LOCKED · NOT QUEUED' : 'PULSE ACTIVE · LOCKED';
     revBtnSub.textContent = 'Belt reversing — wait for rearm';
@@ -540,6 +569,7 @@ function renderTelemetryList() {
 
 function openLabDrawer() {
   appState.paused = true;
+  newTesterConfirm.classList.add('hidden');
   renderVerifyPanel();
   renderTelemetryList();
   labDrawer.classList.remove('hidden');
@@ -547,18 +577,80 @@ function openLabDrawer() {
 
 function closeLabDrawer() {
   labDrawer.classList.add('hidden');
+  newTesterConfirm.classList.add('hidden');
+  jsonExportModal.classList.add('hidden');
   appState.paused = false;
   const now = performance.now();
   appState.lastTickMs = now;
   appState.nextBeatDueMs = now + appState.beatMs;
 }
 
+function openJsonExportModal(json) {
+  jsonExportTextarea.value = json;
+  jsonExportModal.classList.remove('hidden');
+  jsonExportTextarea.focus();
+  jsonExportTextarea.select();
+  try {
+    jsonExportTextarea.setSelectionRange(0, json.length);
+  } catch {
+    // ignore if browser disallows setSelectionRange
+  }
+}
+
+function closeJsonExportModal() {
+  jsonExportModal.classList.add('hidden');
+}
+
+// Facilitator long-press (1.5s) on SEED label to open Lab in playtest mode
+const SEED_LONG_PRESS_MS = 1500;
+let seedPressTimerId = null;
+let seedPressStart = null;
+
+function cancelSeedLongPress() {
+  if (seedPressTimerId !== null) {
+    clearTimeout(seedPressTimerId);
+    seedPressTimerId = null;
+  }
+  seedPressStart = null;
+  seedLabel.classList.remove('pressing');
+}
+
+seedLabel.addEventListener('pointerdown', (e) => {
+  if (appState.appMode !== 'playtest') return;
+  if (!labDrawer.classList.contains('hidden')) return;
+  cancelSeedLongPress();
+  seedPressStart = { x: e.clientX, y: e.clientY };
+  seedLabel.classList.add('pressing');
+  seedPressTimerId = setTimeout(() => {
+    cancelSeedLongPress();
+    openLabDrawer();
+  }, SEED_LONG_PRESS_MS);
+});
+
+seedLabel.addEventListener('pointermove', (e) => {
+  if (!seedPressStart) return;
+  const dx = e.clientX - seedPressStart.x;
+  const dy = e.clientY - seedPressStart.y;
+  if (Math.hypot(dx, dy) > 14) {
+    cancelSeedLongPress();
+  }
+});
+
+seedLabel.addEventListener('pointerup', cancelSeedLongPress);
+seedLabel.addEventListener('pointercancel', cancelSeedLongPress);
+seedLabel.addEventListener('pointerleave', cancelSeedLongPress);
+seedLabel.addEventListener('contextmenu', (e) => {
+  if (appState.appMode === 'playtest') e.preventDefault();
+});
+
 // Event bindings
 reverseBtn.addEventListener('pointerdown', handleReversePress);
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' || e.code === 'Enter') {
     if (!labDrawer.classList.contains('hidden')) return;
+    if (!jsonExportModal.classList.contains('hidden')) return;
     if (!resultOverlay.classList.contains('hidden')) return;
+    if (!playtestDoneOverlay.classList.contains('hidden')) return;
     handleReversePress(e);
   }
 });
@@ -577,13 +669,32 @@ retryBtn.addEventListener('click', () => {
 
 nextBtn.addEventListener('click', goToNextEncounter);
 
-doneOpenLabBtn.addEventListener('click', () => {
-  playtestDoneOverlay.classList.add('hidden');
-  openLabDrawer();
+newTesterBtn.addEventListener('click', () => {
+  const currentSeed = Number(appState.seed) || Number(seedInput.value) || 101;
+  const nextSeed = currentSeed + 101;
+  newTesterConfirmText.textContent = `Clear telemetry & start Seed ${nextSeed}?`;
+  newTesterConfirm.classList.remove('hidden');
 });
 
-doneRestartBtn.addEventListener('click', () => {
-  const nextSeed = (Number(seedInput.value) || 101) + 1;
+cancelNewTesterBtn.addEventListener('click', () => {
+  newTesterConfirm.classList.add('hidden');
+});
+
+confirmNewTesterBtn.addEventListener('click', () => {
+  const currentSeed = Number(appState.seed) || Number(seedInput.value) || 101;
+  const nextSeed = currentSeed + 101;
+  telemetryStore.clear();
+  renderTelemetryList();
+  newTesterConfirm.classList.add('hidden');
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('mode', 'playtest');
+    url.searchParams.set('seed', String(nextSeed));
+    window.history.replaceState(null, '', url.toString());
+  } catch {
+    // ignore history update failure
+  }
+  closeLabDrawer();
   startPlaylistMode('playtest', nextSeed);
 });
 
@@ -628,25 +739,45 @@ runVerifyBtn.addEventListener('click', renderVerifyPanel);
 
 copyTelemetryBtn.addEventListener('click', async () => {
   const json = telemetryStore.exportJSON();
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(json);
+      copyTelemetryBtn.textContent = 'Copied!';
+      setTimeout(() => {
+        copyTelemetryBtn.textContent = 'Copy JSON';
+      }, 1200);
+      return;
+    } catch {
+      // fall back to full-screen selectable modal
+    }
+  }
+  openJsonExportModal(json);
+});
+
+selectAllJsonBtn.addEventListener('click', () => {
+  jsonExportTextarea.focus();
+  jsonExportTextarea.select();
   try {
-    await navigator.clipboard.writeText(json);
-    copyTelemetryBtn.textContent = 'Copied!';
-    setTimeout(() => {
-      copyTelemetryBtn.textContent = 'Copy JSON';
-    }, 1200);
+    jsonExportTextarea.setSelectionRange(0, jsonExportTextarea.value.length);
   } catch {
-    verifyOutput.textContent = json;
+    // ignore
   }
 });
 
+closeJsonModalBtn.addEventListener('click', closeJsonExportModal);
+
 downloadTelemetryBtn.addEventListener('click', () => {
-  const blob = new Blob([telemetryStore.exportJSON()], { type: 'application/json' });
+  const json = telemetryStore.exportJSON();
+  const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = `return-belt-telemetry-${Date.now()}.json`;
+  a.style.display = 'none';
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 });
 
 clearTelemetryBtn.addEventListener('click', () => {
