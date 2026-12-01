@@ -106,20 +106,22 @@ export function cloneSnapshot(state) {
     scheduledLoads: state.scheduledLoads.map((l) => ({ ...l })),
     counters: { ...state.counters },
     finished: state.finished,
+    capBeat: state.capBeat ?? null,
   };
 }
 
+// The next entry the countdown should show, or null. A finished shift shows
+// nothing; entries that expired at the cap, or that could only drop after the
+// cap beat, are never shown (R10, R12).
 export function getNextLoadInfo(state) {
+  if (state.finished) return null;
+  const capBeat = state.capBeat ?? null;
   for (const load of state.scheduledLoads) {
-    if (!load.loaded) {
-      return {
-        id: load.id,
-        type: load.type || 'bolt',
-        beat: load.beat,
-        // A held entry drops on the next free beat at the earliest.
-        beatsUntil: Math.max(1, load.beat - state.beat),
-      };
-    }
+    if (load.loaded || load.expiredAtCap) continue;
+    // A held entry drops on the next free beat at the earliest.
+    const beatsUntil = Math.max(1, load.beat - state.beat);
+    if (capBeat !== null && state.beat + beatsUntil > capBeat) return null;
+    return { id: load.id, type: load.type || 'bolt', beat: load.beat, beatsUntil };
   }
   return null;
 }

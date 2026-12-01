@@ -61,8 +61,10 @@ the same beat.
 start of its beat, before movement, with the HP from the wave entry. No two
 entries in a shift share a beat (enforced by `validateWaves`). For the
 countdown, the engine exposes the next entry and how many beats remain until it
-drops (`getNextLoadInfo`).
-[`[R10] raiders board on cell 0 at the start of their beat, before movement`, `[data] validateWaves rejects malformed waves`]
+drops (`getNextLoadInfo`). The countdown shows nothing once the shift has
+ended, never shows an entry that expired at the cap, and never shows an entry
+that could only drop after the cap beat.
+[`[R10] raiders board on cell 0 at the start of their beat, before movement`, `[data] validateWaves rejects malformed waves`, `[R10] the countdown never shows an entry that expired at the cap or can no longer drop before it`]
 
 **R11. Loader hold.** If a raider is on `loaderCell` at the start of a beat, no
 entry drops that beat; it is held. Held entries drop on the first beat the cell

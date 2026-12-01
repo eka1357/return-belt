@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as v1 from './fixtures/engine-v1.js';
-import { createInitialState, runSchedule, stepBeat } from '../src/sim/engine.js';
+import { createInitialState, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
 import { DEFAULT_CONFIG, resolveConfig } from '../src/sim/config.js';
 import { validateWaves } from '../src/sim/waves.js';
 import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
@@ -539,4 +539,27 @@ test('[R13] a finished shift summary is a frozen snapshot: shop purchases do not
   assert.deepEqual(run.history[0], recorded);
   assert.ok(Object.isFrozen(run.history[0]) && Object.isFrozen(run.history[0].acceptedTapBeats));
   assert.throws(() => { run.history[0].walletAfter = 99; }, TypeError);
+});
+
+test('[R10] the countdown never shows an entry that expired at the cap or can no longer drop before it', () => {
+  // A raider waits on cell 0 (tap on beat 1), so the beat-2 bolt is held and
+  // expires at the cap on beat 2.
+  const capped = playShift([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(2)], [true], { capBeat: 2 });
+  assert.deepEqual([capped.finished, capped.endReason], [true, 'cap']);
+  assert.equal(capped.scheduledLoads[1].expiredAtCap, true);
+  assert.equal(getNextLoadInfo(capped), null);
+  // Same through the run API with capExtraBeats 0.
+  const run = api.createRun(
+    { shiftCount: 1, capExtraBeats: 0 },
+    wavesOf(shiftOf([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(2)])),
+    1,
+  );
+  api.runShift(run, [true]);
+  assert.equal(run.shift.endReason, 'cap');
+  assert.equal(getNextLoadInfo(run.shift), null);
+  // An entry scheduled after the cap can never drop, so it is never advertised.
+  const state = createInitialState({ entries: bolts(1, 5) }, { capBeat: 3 });
+  assert.deepEqual(getNextLoadInfo(state), { id: 'E1', type: 'bolt', beat: 1, beatsUntil: 1 });
+  stepBeat(state, false);
+  assert.equal(getNextLoadInfo(state), null);
 });
