@@ -7,6 +7,9 @@ export const RAIDER_HP_MAX = 4;
 
 const ENTRY_KEYS = new Set(['beat', 'type', 'hp', 'id']);
 const SHIFT_KEYS = new Set(['id', 'note', 'entries']);
+const ROOT_KEYS = new Set(['version', 'shifts']);
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * @param {unknown} waves
@@ -14,8 +17,11 @@ const SHIFT_KEYS = new Set(['id', 'note', 'entries']);
  */
 export function validateWaves(waves) {
   const errors = [];
-  if (!waves || typeof waves !== 'object' || Array.isArray(waves)) {
+  if (!isPlainObject(waves)) {
     return ['waves must be an object'];
+  }
+  for (const key of Object.keys(waves)) {
+    if (!ROOT_KEYS.has(key)) errors.push(`waves has unknown key "${key}"`);
   }
   if (waves.version !== 1) errors.push('version must be 1');
   if (!Array.isArray(waves.shifts) || waves.shifts.length === 0) {
@@ -24,7 +30,7 @@ export function validateWaves(waves) {
   }
   waves.shifts.forEach((shift, s) => {
     const at = `shifts[${s}]`;
-    if (!shift || typeof shift !== 'object') {
+    if (!isPlainObject(shift)) {
       errors.push(`${at} must be an object`);
       return;
     }
@@ -32,6 +38,7 @@ export function validateWaves(waves) {
       if (!SHIFT_KEYS.has(key)) errors.push(`${at} has unknown key "${key}"`);
     }
     if (typeof shift.id !== 'string' || shift.id === '') errors.push(`${at}.id must be a non-empty string`);
+    if (shift.note !== undefined && typeof shift.note !== 'string') errors.push(`${at}.note must be a string`);
     if (!Array.isArray(shift.entries)) {
       errors.push(`${at}.entries must be an array`);
       return;
@@ -39,7 +46,7 @@ export function validateWaves(waves) {
     let lastBeat = 0;
     shift.entries.forEach((e, i) => {
       const eat = `${at}.entries[${i}]`;
-      if (!e || typeof e !== 'object') {
+      if (!isPlainObject(e)) {
         errors.push(`${eat} must be an object`);
         return;
       }
@@ -57,7 +64,7 @@ export function validateWaves(waves) {
           errors.push(`${eat}.hp must be an integer from ${RAIDER_HP_MIN} to ${RAIDER_HP_MAX}`);
         }
       } else if (e.type === 'bolt') {
-        if (e.hp !== undefined) errors.push(`${eat}: bolts have no hp`);
+        if (Object.hasOwn(e, 'hp')) errors.push(`${eat}: bolts have no hp`);
       } else {
         errors.push(`${eat}.type must be "bolt" or "raider"`);
       }

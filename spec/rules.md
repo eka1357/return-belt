@@ -185,7 +185,10 @@ per run with `createRun(config, …)`.
 | `costs.doorPlate` | 6 | Bolts |
 
 Raider HP (2 to 4) belongs to the wave format, not config: see
-`data/waves.schema.json` and `validateWaves` in `src/sim/waves.js`.
+`data/waves.schema.json` and `validateWaves` in `src/sim/waves.js`. The two
+accept and reject the same data; the one exception is beat order (strictly
+increasing), which JSON Schema cannot express, so only `validateWaves` checks it.
+[`[data] waves.schema.json and validateWaves agree on every good and bad sample` and `[data] validateWaves names the unknown root property and the non-string note`, both in `test/waves-schema.test.mjs`]
 
 ## Open questions (choices made until decided)
 
