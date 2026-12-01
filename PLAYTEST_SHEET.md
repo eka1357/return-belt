@@ -41,6 +41,10 @@
 | `EASY_B` | Control | 1-HP raider @ 4, bolt loads @ Beat 4 | **Beat 1 or 2** | FAIL (Breach B2) | FAIL (Scrap B6) | FAIL (On belt) | PASS (Tap B2, Bank B9) |
 | `U1` | Unseen | 2-HP raider @ 2, bolt loads @ Beat 5 | **Beat 2 or 3** | FAIL (Breach B4) | FAIL (Scrap B5) | FAIL (Scrap B7) | FAIL (Scrap B5) |
 | `U2` | Unseen | 2-HP raider @ 2, bolt @ 0 + bolt loads @ Beat 5 | **Beat 3 ONLY** | FAIL (Breach B4) | FAIL (2 Scraps) | FAIL (2 Scraps) | FAIL (Scrap B5) |
+| `U3` | Unseen | 2-HP raiders @ 1 and @ 4, bolt @ 3 | **Two taps: Beat 1, then Beat 8** (2nd tap only once the bolt is in the till; reversing at Beat 7 drags it back) | FAIL (Breaches B2, B5) | FAIL (Raider alive at end) | 10 beats: FAIL (bolt not banked) · 20 beats: **PASS** (Taps B1, B6, B11, Bank B15) | 10 beats: FAIL (raider alive) · 20 beats: **PASS** (Taps B2, B6, B13, Bank B11) |
+| `U4` | Unseen | 2-HP raiders @ 1 and @ 3, bolt @ 2 | **Two taps: Beat 2, then Beat 9** (2nd tap only once the bolt is in the till; reversing at Beat 8 drags it back) | FAIL (Breaches B3, B5) | FAIL (Raider alive at end) | 10 beats: FAIL (bolt not banked) · 20 beats: **PASS** (Taps B1, B6, B11, B16, Bank B20) | 10 beats: FAIL (bolt not banked) · 20 beats: **PASS** (Taps B3, B7, Bank B12) |
+
+> U3/U4 baseline columns: the solver judges at a 10-beat cap; the playtest harness runs each shift for up to 20 beats. Within 20 beats, `fixed_every_5` and `last_safe_raider` fully save both. See the open question in the U3/U4 pull request.
 
 ---
 
@@ -82,7 +86,7 @@
 
 ## 5. Gate Decision & Environment Checklist
 
-- **Keep Return Belt (build 3-dispatch Tower Defense & Strategy loop):** >= 3 of 4 testers deliberately change timing for a cargo reason on unseen arrangement (`U1`/`U2`) AND improve over watching the raider alone (`last_safe_raider`).
+- **Keep Return Belt (build 3-dispatch Tower Defense & Strategy loop):** At least 3 of 4 testers fully save U3 or U4 within two attempts and mention the bolt or the loader when asked what changed their decision.
 - **One Visual-Cue Revision:** If testers miss the loader/cargo cue, run one focused visual-cue pass and retest before switching.
 - **Switch to *I’ll Have That* Fallback:** If players still watch only the raider or memorize waves after the visual-cue revision, test the restaurant supply-route fallback.
 - **Horizon Runtime Status:** Meta Horizon Create / Studio access is unavailable locally; Horizon phone-runtime verification remains **PENDING** for whichever candidate advances.

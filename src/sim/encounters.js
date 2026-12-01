@@ -65,9 +65,46 @@ export const ENCOUNTERS = {
     loads: [{ id: 'B2', beat: 5 }],
     expectedWinningSingleBeats: [3],
   },
+  // U3 and U4 need two taps: an early one that catches the far raider at the
+  // riveter, and a second that must wait until the bolt is in the till, one
+  // beat after the bolt reaches cell 5. Reversing a beat earlier still kills
+  // the near raider but drags the bolt back. For these two,
+  // expectedWinningSingleBeats lists the first tap of every winning schedule
+  // (what tools/solver.test.mjs checks); no single tap wins either of them.
+  // winningSchedule is the solver's par.
+  U3: {
+    id: 'U3',
+    code: 'U3',
+    role: 'unseen',
+    label: 'Unseen U3 — Two Raiders, Bolt at Cell 3',
+    loaderCue: 'No scheduled load (bolt starts on belt at cell 3)',
+    raiders: [
+      { id: 'R1', pos: 1, hp: 2 },
+      { id: 'R2', pos: 4, hp: 2 },
+    ],
+    bolts: [{ id: 'B1', pos: 3 }],
+    loads: [],
+    expectedWinningSingleBeats: [1],
+    winningSchedule: [1, 8],
+  },
+  U4: {
+    id: 'U4',
+    code: 'U4',
+    role: 'unseen',
+    label: 'Unseen U4 — Two Raiders, Bolt at Cell 2',
+    loaderCue: 'No scheduled load (bolt starts on belt at cell 2)',
+    raiders: [
+      { id: 'R1', pos: 1, hp: 2 },
+      { id: 'R2', pos: 3, hp: 2 },
+    ],
+    bolts: [{ id: 'B1', pos: 2 }],
+    loads: [],
+    expectedWinningSingleBeats: [2],
+    winningSchedule: [2, 9],
+  },
 };
 
-export const ENCOUNTER_ORDER = ['A', 'B', 'EASY_A', 'EASY_B', 'U1', 'U2'];
+export const ENCOUNTER_ORDER = ['A', 'B', 'EASY_A', 'EASY_B', 'U1', 'U2', 'U3', 'U4'];
 
 export function getEncounter(id) {
   return ENCOUNTERS[id] || ENCOUNTERS.A;
@@ -118,5 +155,8 @@ export function createShuffledPlaylist(seed = 101, options = {}) {
   }
   const coreAndControls = shuffleWithRng(['A', 'B', 'EASY_A', 'EASY_B'], rng);
   const unseen = shuffleWithRng(['U1', 'U2'], rng);
-  return [...coreAndControls, ...unseen].map((id) => ENCOUNTERS[id]);
+  // U3 and U4 come last, after U1 and U2. Shuffled after the earlier draws, so
+  // the first six encounters of every seed are unchanged.
+  const lateUnseen = shuffleWithRng(['U3', 'U4'], rng);
+  return [...coreAndControls, ...unseen, ...lateUnseen].map((id) => ENCOUNTERS[id]);
 }

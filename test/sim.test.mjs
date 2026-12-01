@@ -90,6 +90,67 @@ test('Unseen arrangements U1 and U2 beat all simple baseline policies', () => {
   }
 });
 
+// U3 and U4 (R2.2 part 2). Checked at the solver's 10-beat cap, where a raider
+// still alive at the cap is not a full save (a win needs every raider killed).
+test('Unseen U3 and U4: a full save exists, no bot full-saves within 10 beats, and their timings differ', () => {
+  const fullSave = (enc, policy) => runSchedule(enc, policy, { maxBeats: 10 }).outcome.win;
+  const tapsOn = (beats) => (_, beat) => beats.includes(beat);
+  const afterRiveter = (s) =>
+    s.raiders.some((r) => r.status === 'alive' && r.prevPos === 3 && r.pos === 4);
+  const bots = {
+    forward_only: () => false,
+    tap_whenever_ready: (s) => s.phase === 'ready',
+    fixed_beat_1: tapsOn([1]),
+    fixed_beat_2: tapsOn([2]),
+    after_riveter: afterRiveter,
+    last_safe: (s) => s.raiders.some((r) => r.status === 'alive' && r.pos === 5),
+  };
+  // Fixed rhythms every 3 to 6 beats, starting on any beat of the rhythm.
+  for (let n = 3; n <= 6; n++) {
+    for (let start = 1; start <= n; start++) bots[`every_${n}_from_${start}`] = (_, beat) => beat >= start && (beat - start) % n === 0;
+  }
+  const winningSchedules = {};
+  for (const id of ['U3', 'U4']) {
+    const enc = ENCOUNTERS[id];
+    assert.ok(enc.raiders.every((r) => r.hp === 1 || r.hp === 2), `${id} raiders are 1 or 2 HP`);
+    assert.equal(fullSave(enc, tapsOn(enc.winningSchedule)), true, `${id} par ${enc.winningSchedule} is a full save`);
+    for (const [name, bot] of Object.entries(bots)) {
+      assert.equal(fullSave(enc, (s, beat) => s.phase === 'ready' && bot(s, beat)), false, `${name} must not full-save ${id}`);
+    }
+    // Every winning 10-beat schedule, and the first tap of each.
+    winningSchedules[id] = [];
+    const firstTaps = new Set();
+    for (let mask = 0; mask < 1024; mask++) {
+      const { outcome } = runSchedule(enc, (_, b) => mask & (1 << (b - 1)), { maxBeats: 10 });
+      if (outcome.win) {
+        winningSchedules[id].push(outcome.acceptedTapBeats.join(','));
+        firstTaps.add(outcome.acceptedTapBeats[0]);
+      }
+    }
+    assert.deepEqual([...firstTaps].sort(), enc.expectedWinningSingleBeats);
+    assert.deepEqual(findWinningSingleTapBeats(enc), [], `${id} needs two taps`);
+  }
+  assert.deepEqual([...new Set(winningSchedules.U3)], ['1,8']);
+  assert.deepEqual([...new Set(winningSchedules.U4)], ['2,9']);
+  // One early, one late: each one's par fails the other.
+  assert.equal(fullSave(ENCOUNTERS.U3, tapsOn([2, 9])), false);
+  assert.equal(fullSave(ENCOUNTERS.U4, tapsOn([1, 8])), false);
+});
+
+test('U3 and U4: the second tap is decided by the bolt (reverse a beat early and the bolt is dragged back)', () => {
+  for (const [id, [first, second]] of [['U3', [1, 8]], ['U4', [2, 9]]]) {
+    const enc = ENCOUNTERS[id];
+    const early = runSchedule(enc, (_, b) => b === first || b === second - 1, { maxBeats: 10 });
+    // Before the early tap the bolt is on cell 5, one beat from the till; the raider is on cell 4.
+    const before = early.state.beatLog[second - 3];
+    assert.deepEqual(before.bolts.map((b) => b.pos), [5], `${id} bolt one cell from the till`);
+    assert.ok(before.raiders.some((r) => r.status === 'alive' && r.pos === 4));
+    assert.deepEqual([early.outcome.breaches, early.outcome.banks], [0, 0], `${id}: tapping early kills the raider but loses the bolt`);
+    const par = runSchedule(enc, (_, b) => b === first || b === second, { maxBeats: 10 });
+    assert.deepEqual([par.outcome.breaches, par.outcome.banks, par.outcome.win], [0, 1, true]);
+  }
+});
+
 test('Taps during reversing or rearming beats are rejected and never silently queued', () => {
   const state = createInitialState(ENCOUNTERS.B);
 
@@ -147,7 +208,7 @@ test('Seeded shuffled playlist is deterministic and keeps unseen encounters afte
     p1.map((e) => e.id),
     p2.map((e) => e.id)
   );
-  assert.equal(p1.length, 6);
+  assert.equal(p1.length, 8);
   assert.deepEqual(
     new Set(p1.slice(0, 4).map((e) => e.id)),
     new Set(['A', 'B', 'EASY_A', 'EASY_B'])
@@ -156,6 +217,15 @@ test('Seeded shuffled playlist is deterministic and keeps unseen encounters afte
     new Set(p1.slice(4, 6).map((e) => e.id)),
     new Set(['U1', 'U2'])
   );
+  // U3 and U4 come last, after U1 and U2.
+  assert.deepEqual(
+    new Set(p1.slice(6, 8).map((e) => e.id)),
+    new Set(['U3', 'U4'])
+  );
+  for (const seed of [101, 202, 303, 404]) {
+    const ids = createShuffledPlaylist(seed).map((e) => e.id);
+    assert.deepEqual(new Set(ids.slice(6)), new Set(['U3', 'U4']), `seed ${seed}`);
+  }
 });
 
 test('Free-toggle diagnostic mode can pin a 2-HP raider across cell 3', () => {
