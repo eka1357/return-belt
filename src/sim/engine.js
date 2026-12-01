@@ -1,19 +1,24 @@
+import { DEFAULT_CONFIG, resolveConfig } from './config.js';
+
+// Kept for existing importers. The engine itself reads state.config.
 export const CELL_MIN = 0;
-export const CELL_MAX = 6;
-export const LOADER_CELL = 0;
-export const RIVETER_CELL = 3;
-export const WORKSHOP_CELL = 6;
-export const DEFAULT_REVERSE_BEATS = 2;
-export const DEFAULT_REARM_BEATS = 2;
+export const CELL_MAX = DEFAULT_CONFIG.cellCount - 1;
+export const LOADER_CELL = DEFAULT_CONFIG.loaderCell;
+export const RIVETER_CELL = DEFAULT_CONFIG.riveterCells[0];
+export const WORKSHOP_CELL = DEFAULT_CONFIG.doorCell;
+export const DEFAULT_REVERSE_BEATS = DEFAULT_CONFIG.reverseBeats;
+export const DEFAULT_REARM_BEATS = DEFAULT_CONFIG.rearmBeats;
 
 export function createInitialState(encounter, options = {}) {
-  const {
-    mode = 'committed',
-    riveterDamage = 1,
-    stopOnBreach = false,
-    reverseBeats = DEFAULT_REVERSE_BEATS,
-    rearmBeats = DEFAULT_REARM_BEATS,
-  } = options;
+  const { mode = 'committed', stopOnBreach = false } = options;
+  // Legacy per-option overrides (reverseBeats, rearmBeats, riveterDamage) still
+  // win over options.config so existing callers behave exactly as before.
+  const legacy = {};
+  for (const key of ['reverseBeats', 'rearmBeats', 'riveterDamage']) {
+    if (options[key] !== undefined) legacy[key] = options[key];
+  }
+  const config = resolveConfig({ ...(options.config || {}), ...legacy });
+  const { riveterDamage, reverseBeats, rearmBeats } = config;
 
   const raiders = (encounter.raiders || []).map((r, idx) => ({
     id: r.id || `R${idx + 1}`,
@@ -44,6 +49,7 @@ export function createInitialState(encounter, options = {}) {
     .sort((a, b) => a.beat - b.beat);
 
   return {
+    config,
     beat: 0,
     mode,
     riveterDamage,
@@ -105,6 +111,7 @@ export function stepBeat(state, tapRequested = false) {
     return state;
   }
 
+  const cfg = state.config;
   const nextBeat = state.beat + 1;
   const phaseBefore = state.phase;
   let acceptedTap = false;
@@ -188,8 +195,8 @@ export function stepBeat(state, tapRequested = false) {
       load.loaded = true;
       state.bolts.push({
         id: load.id,
-        pos: LOADER_CELL,
-        prevPos: LOADER_CELL,
+        pos: cfg.loaderCell,
+        prevPos: cfg.loaderCell,
         status: 'on_belt',
         loadedOnBeat: nextBeat,
         endBeat: null,
@@ -198,7 +205,7 @@ export function stepBeat(state, tapRequested = false) {
         type: 'load',
         beat: nextBeat,
         boltId: load.id,
-        pos: LOADER_CELL,
+        pos: cfg.loaderCell,
       });
     }
   }
@@ -224,7 +231,7 @@ export function stepBeat(state, tapRequested = false) {
 
   for (const r of state.raiders) {
     if (r.status !== 'alive') continue;
-    if (r.pos === RIVETER_CELL && r.prevPos !== RIVETER_CELL) {
+    if (cfg.riveterCells.includes(r.pos) && r.prevPos !== r.pos) {
       r.hp -= state.riveterDamage;
       r.hitsTaken += 1;
       state.counters.hits += 1;
@@ -239,13 +246,13 @@ export function stepBeat(state, tapRequested = false) {
         type: 'hit',
         beat: nextBeat,
         raiderId: r.id,
-        pos: RIVETER_CELL,
+        pos: r.pos,
         remainingHp: Math.max(0, r.hp),
         killed,
       });
     }
 
-    if (r.status === 'alive' && r.pos >= WORKSHOP_CELL) {
+    if (r.status === 'alive' && r.pos >= cfg.doorCell) {
       r.status = 'breached';
       r.endBeat = nextBeat;
       state.counters.breaches += 1;
@@ -257,7 +264,7 @@ export function stepBeat(state, tapRequested = false) {
         type: 'breach',
         beat: nextBeat,
         raiderId: r.id,
-        pos: WORKSHOP_CELL,
+        pos: cfg.doorCell,
       });
     }
   }
@@ -278,7 +285,7 @@ export function stepBeat(state, tapRequested = false) {
         boltId: b.id,
         pos: b.pos,
       });
-    } else if (b.pos >= WORKSHOP_CELL) {
+    } else if (b.pos >= cfg.doorCell) {
       b.status = 'banked';
       b.endBeat = nextBeat;
       state.counters.banks += 1;
@@ -287,7 +294,7 @@ export function stepBeat(state, tapRequested = false) {
         type: 'bank',
         beat: nextBeat,
         boltId: b.id,
-        pos: WORKSHOP_CELL,
+        pos: cfg.doorCell,
       });
     }
   }
