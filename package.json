@@ -6,7 +6,7 @@
   "description": "Playable mobile browser prototype and deterministic rules verifier for Return Belt (MHCP Game Build Phase 5)",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test",
     "verify": "node scripts/verify.mjs"
   }
 }
