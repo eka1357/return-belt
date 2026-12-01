@@ -7,6 +7,11 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <title>Return Belt — Mobile Prototype</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b111b'/%3E%3Cpolygon points='16,5 25,10 25,22 16,27 7,22 7,10' fill='%23fbbf24' stroke='%23fef9c3' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%2392400e'/%3E%3C/svg%3E"
+    />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -110,17 +115,8 @@
           <span class="verdict-badge badge-neutral">SESSION COMPLETE</span>
           <h2 class="result-title">All 6 Shifts Finished</h2>
           <p class="done-note">
-            Ask once: <strong>“What changed your decision?”</strong><br />
-            Then hand the phone back or open Lab to inspect recorded runs.
+            Thanks for playing! Please hand the phone back.
           </p>
-          <div class="result-actions">
-            <button type="button" class="action-btn primary" id="doneOpenLabBtn">
-              Open Lab & Telemetry
-            </button>
-            <button type="button" class="action-btn secondary" id="doneRestartBtn">
-              New Playtest Run
-            </button>
-          </div>
         </div>
       </section>
 
@@ -148,6 +144,18 @@
               <button type="button" class="small-btn" id="startPlaytestBtn">
                 Start Blind 6-Shift
               </button>
+            </div>
+            <div class="lab-row" id="newTesterRow">
+              <button type="button" class="small-btn accent full-width" id="newTesterBtn">
+                New tester
+              </button>
+            </div>
+            <div class="confirm-bar hidden" id="newTesterConfirm">
+              <span class="confirm-text" id="newTesterConfirmText">Clear telemetry &amp; start Seed 202?</span>
+              <div class="btn-group">
+                <button type="button" class="small-btn danger" id="confirmNewTesterBtn">Confirm</button>
+                <button type="button" class="small-btn" id="cancelNewTesterBtn">Cancel</button>
+              </div>
             </div>
           </div>
 
@@ -191,6 +199,29 @@
           </div>
         </div>
       </aside>
+
+      <!-- Full-Screen Selectable JSON Export Overlay (non-secure HTTP fallback) -->
+      <section
+        class="json-modal hidden"
+        id="jsonExportModal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Telemetry JSON export"
+      >
+        <div class="json-modal-header">
+          <h2>Telemetry JSON</h2>
+          <div class="btn-group">
+            <button type="button" class="small-btn" id="selectAllJsonBtn">Select All</button>
+            <button type="button" class="icon-btn" id="closeJsonModalBtn">Close</button>
+          </div>
+        </div>
+        <textarea
+          id="jsonExportTextarea"
+          class="json-export-textarea"
+          readonly
+          aria-label="Exported telemetry JSON"
+        ></textarea>
+      </section>
     </main>
 
     <script type="module" src="./src/app/main.js"></script>
