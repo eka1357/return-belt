@@ -61,10 +61,8 @@ the same beat.
 start of its beat, before movement, with the HP from the wave entry. No two
 entries in a shift share a beat (enforced by `validateWaves`). For the
 countdown, the engine exposes the next entry and how many beats remain until it
-drops (`getNextLoadInfo`). The countdown shows nothing once the shift has
-ended, never shows an entry that expired at the cap, and never shows an entry
-that could only drop after the cap beat.
-[`[R10] raiders board on cell 0 at the start of their beat, before movement`, `[data] validateWaves rejects malformed waves`, `[R10] the countdown never shows an entry that expired at the cap or can no longer drop before it`]
+drops (`getNextLoadInfo`); what it may show is in R12.
+[`[R10] raiders board on cell 0 at the start of their beat, before movement`, `[data] validateWaves rejects malformed waves`]
 
 **R11. Loader hold.** If a raider is on `loaderCell` at the start of a beat, no
 entry drops that beat; it is held. Held entries drop on the first beat the cell
@@ -81,6 +79,16 @@ breach, bolts on the belt are stranded (neither banked nor scrapped), and bolts
 not yet dropped are lost. Until a shift ends it is not finished (`finished:
 false`, `endReason: null`).
 [`[R12] a shift ends on the beat its schedule is spent and the belt is empty`, `[R12] at the cap (schedule length + 20) every raider left counts as a breach and the shift ends`, `[R12] raiders still waiting to board at the cap also count as breaches`]
+
+*Countdown and the cap.* The countdown (`getNextLoadInfo`) never promises a
+drop the rules cannot deliver. It shows the next entry in schedule order and
+the earliest beat some tap sequence can actually drop it. Usually that is the
+entry's own beat. While a raider waits on `loaderCell` (R11) it is the beat
+after the belt next runs forward: taps only add backward beats, so the
+earliest release comes with no further taps. If that beat is after the cap
+beat, or the shift has ended, or the entry expired at the cap, the countdown
+shows nothing. The live state and its `cloneSnapshot` give the same answer.
+[`[R10] the countdown never shows an entry that expired at the cap or can no longer drop before it`, `[R10] the countdown does not advertise a drop the waiting raider makes impossible before the cap`, `[R10] the countdown promises exactly the earliest beat some tap sequence can drop the entry, or null if none can`]
 
 **R13. Runs.** A run starts with `startingHearts` (3) hearts, an empty wallet and
 score 0, and plays `shiftCount` (5) shifts in order. The wallet (unspent bolts)

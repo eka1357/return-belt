@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as v1 from './fixtures/engine-v1.js';
-import { createInitialState, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
+import { cloneSnapshot, createInitialState, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
 import { DEFAULT_CONFIG, resolveConfig } from '../src/sim/config.js';
 import { validateWaves } from '../src/sim/waves.js';
 import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
@@ -592,4 +592,76 @@ test('[R14] a shift still in progress is never a win, even with a raider still s
   // Cut off before it clears, the same shift is not a win yet.
   const cut = runSchedule({ entries: bolts(1) }, [], { maxBeats: 3 }).outcome;
   assert.deepEqual([cut.finished, cut.win], [false, false]);
+});
+
+test('[R10] the countdown does not advertise a drop the waiting raider makes impossible before the cap', () => {
+  // Codex's reproduction: 2-HP raider on beat 1, bolt on beat 2, cap 2, tap on
+  // beat 1. After beat 1 the raider waits on cell 0 with the belt reversing,
+  // so the bolt cannot drop on beat 2 and expires there.
+  const run = api.createRun(
+    { shiftCount: 1, capExtraBeats: 0 },
+    wavesOf(shiftOf([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(2)])),
+    1,
+  );
+  api.stepBeat(run, true);
+  assert.equal(run.shift.finished, false);
+  assert.equal(getNextLoadInfo(run.shift), null);
+  assert.equal(getNextLoadInfo(cloneSnapshot(run.shift)), null);
+  api.stepBeat(run, false);
+  assert.deepEqual([run.shift.endReason, run.shift.scheduledLoads[1].expiredAtCap], ['cap', true]);
+});
+
+test('[R10] the countdown promises exactly the earliest beat some tap sequence can drop the entry, or null if none can', () => {
+  const waves = [
+    { entries: [{ beat: 1, type: 'raider', hp: 2 }, ...bolts(2)], capBeat: 6 },
+    { entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 3, type: 'raider', hp: 3 }, ...bolts(4)], capBeat: 8 },
+    { entries: [...bolts(1), { beat: 2, type: 'raider', hp: 2 }, ...bolts(3)], capBeat: 7 },
+    { entries: [{ beat: 2, type: 'raider', hp: 4 }, ...bolts(3), { beat: 4, type: 'raider', hp: 2 }], capBeat: 8 },
+  ];
+  let checks = 0;
+  for (const { entries, capBeat } of waves) {
+    const n = capBeat;
+    // Drop beat of every entry under every tap sequence, and the state after each prefix.
+    const runs = [];
+    for (let mask = 0; mask < 1 << n; mask++) {
+      const s = createInitialState({ entries }, { capBeat });
+      const promised = [];
+      const look = () => ({
+        live: getNextLoadInfo(s),
+        snap: getNextLoadInfo(cloneSnapshot(s)),
+        beat: s.beat,
+        nextId: s.scheduledLoads.find((l) => !l.loaded && !l.expiredAtCap)?.id ?? null,
+      });
+      for (let b = 0; b < n && !s.finished; b++) {
+        promised.push(look());
+        stepBeat(s, Boolean((mask >> b) & 1));
+      }
+      promised.push(look());
+      const dropBeat = {};
+      for (const r of s.raiders) dropBeat[r.id] = r.spawnedOnBeat;
+      for (const b of s.bolts) dropBeat[b.id] = b.loadedOnBeat;
+      runs.push({ mask, promised, dropBeat });
+    }
+    for (const { mask, promised } of runs) {
+      promised.forEach((p, k) => {
+        assert.deepEqual(p.snap, p.live, 'snapshot and live state agree');
+        // All sequences sharing this prefix of k taps.
+        const prefix = mask & ((1 << k) - 1);
+        const same = runs.filter((r) => (r.mask & ((1 << k) - 1)) === prefix && r.promised.length > k);
+        if (p.live === null) {
+          // Nothing advertised: nothing is left, or no sequence drops the next entry.
+          if (p.nextId) {
+            for (const r of same) assert.equal(r.dropBeat[p.nextId], undefined, `mask ${mask} after beat ${p.beat}: ${p.nextId} hidden but drops`);
+          }
+        } else {
+          assert.equal(p.live.id, p.nextId);
+          const want = p.beat + p.live.beatsUntil;
+          const earliest = Math.min(...same.map((r) => r.dropBeat[p.live.id] ?? Infinity));
+          assert.equal(earliest, want, `mask ${mask} after beat ${p.beat}: ${p.live.id} promised on ${want}`);
+        }
+        checks++;
+      });
+    }
+  }
+  assert.ok(checks > 1000);
 });

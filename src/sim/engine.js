@@ -107,23 +107,38 @@ export function cloneSnapshot(state) {
     counters: { ...state.counters },
     finished: state.finished,
     capBeat: state.capBeat ?? null,
+    // What getNextLoadInfo needs to work on a snapshot as on the live state.
+    mode: state.mode,
+    holdDropsWhileRaiderWaits: state.holdDropsWhileRaiderWaits,
+    loaderCell: state.config?.loaderCell ?? state.loaderCell ?? 0,
   };
 }
 
-// The next entry the countdown should show, or null. A finished shift shows
-// nothing; entries that expired at the cap, or that could only drop after the
-// cap beat, are never shown (R10, R12).
+// The next entry the countdown should show, or null (R10, R11, R12).
+// `beatsUntil` is the earliest beat on which some tap sequence can actually drop
+// it: entries drop in schedule order, and while a raider waits on the loader
+// cell nothing drops (R11). Taps only ever add backward beats, which keep the
+// raider on the cell, so the earliest release is with no further taps: the
+// raider leaves on the next forward beat and the entry drops the beat after.
+// A finished shift shows nothing, and so does an entry that expired at the cap
+// or cannot drop by the cap beat.
 export function getNextLoadInfo(state) {
   if (state.finished) return null;
-  const capBeat = state.capBeat ?? null;
-  for (const load of state.scheduledLoads) {
-    if (load.loaded || load.expiredAtCap) continue;
-    // A held entry drops on the next free beat at the earliest.
-    const beatsUntil = Math.max(1, load.beat - state.beat);
-    if (capBeat !== null && state.beat + beatsUntil > capBeat) return null;
-    return { id: load.id, type: load.type || 'bolt', beat: load.beat, beatsUntil };
+  const load = state.scheduledLoads.find((l) => !l.loaded && !l.expiredAtCap);
+  if (!load) return null;
+  let earliest = Math.max(state.beat + 1, load.beat);
+  const holdOn = state.holdDropsWhileRaiderWaits ?? state.mode !== 'free_toggle';
+  const loaderCell = state.config?.loaderCell ?? state.loaderCell ?? 0;
+  const raiderWaiting = state.raiders.some((r) => r.status === 'alive' && r.pos === loaderCell);
+  if (holdOn && raiderWaiting) {
+    // Beats from now to the next forward beat when nobody taps.
+    const forwardIn =
+      state.mode !== 'free_toggle' && state.phase === 'reversing' ? state.phaseBeatsLeft + 1 : 1;
+    earliest = Math.max(earliest, state.beat + forwardIn + 1);
   }
-  return null;
+  const capBeat = state.capBeat ?? null;
+  if (capBeat !== null && earliest > capBeat) return null;
+  return { id: load.id, type: load.type || 'bolt', beat: load.beat, beatsUntil: earliest - state.beat };
 }
 
 export function stepBeat(state, tapRequested = false) {
