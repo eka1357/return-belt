@@ -522,3 +522,21 @@ test('[outcome] bolts that arrive as wave entries count toward the bolt total: b
   const mixed = runSchedule({ bolts: [{ pos: 5 }], loads: [{ beat: 2 }], entries: bolts(4) }, []).outcome;
   assert.equal(mixed.totalBolts, 3);
 });
+
+test('[R13] a finished shift summary is a frozen snapshot: shop purchases do not change it', () => {
+  const run = api.createRun(
+    { shiftCount: 2, shopAfterShifts: [1], costs: { doorPlate: 1 } },
+    wavesOf(shiftOf(bolts(1), 's1'), shiftOf(bolts(1), 's2')),
+    1,
+  );
+  const played = api.runShift(run, noTaps);
+  assert.equal(run.phase, 'shop');
+  assert.deepEqual([played.heartsAfter, played.walletAfter, played.scoreAfter], [3, 1, 1]);
+  const recorded = JSON.parse(JSON.stringify(played));
+  assert.deepEqual(api.buyDefender(run, 'doorPlate'), { ok: true });
+  assert.deepEqual([run.hearts, run.wallet], [4, 0]);
+  assert.deepEqual(api.evaluateShift(run), recorded);
+  assert.deepEqual(run.history[0], recorded);
+  assert.ok(Object.isFrozen(run.history[0]) && Object.isFrozen(run.history[0].acceptedTapBeats));
+  assert.throws(() => { run.history[0].walletAfter = 99; }, TypeError);
+});

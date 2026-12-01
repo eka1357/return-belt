@@ -207,7 +207,10 @@ function finishShift(run) {
   const s = run.shift;
   applyShiftEndBonuses(run);
   if (run.hearts === 0) s.endReason = 'out_of_hearts';
-  run.history.push(summarize(run));
+  // Frozen: later shop purchases or retries never rewrite a finished shift.
+  const summary = summarize(run);
+  Object.freeze(summary.acceptedTapBeats);
+  run.history.push(Object.freeze(summary));
 
   if (run.hearts === 0) {
     run.phase = 'over';
@@ -317,7 +320,14 @@ export function runShift(state, tapPolicy) {
  * @returns {ShiftSummary}
  */
 export function evaluateShift(state) {
-  return summarize(state);
+  const run = state;
+  // A finished shift returns the summary recorded when it ended (the same
+  // frozen object as in history), so the shop cannot change it.
+  if (run.shift.finished) {
+    const recorded = run.history.find((h) => h.shiftNumber === run.shiftNumber);
+    if (recorded) return recorded;
+  }
+  return summarize(run);
 }
 
 /**

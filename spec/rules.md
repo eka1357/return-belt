@@ -84,8 +84,11 @@ score 0, and plays `shiftCount` (5) shifts in order. The wallet (unspent bolts)
 carries over between shifts. Score = total bolts banked in the run, including
 chute-net saves; spending never lowers it. When hearts reach 0 the run ends on
 that beat (`result: 'out_of_hearts'`). After the last shift it ends with
-`result: 'survived'`.
-[`[R13] each breach costs a heart and the run ends the beat hearts reach 0`, `[R13] a run is five shifts with a shop after shifts 1-4; wallet carries over and score counts every bolt banked`, `[R13] shiftCount must match the waves, and shops follow config.shopAfterShifts`]
+`result: 'survived'`. Each finished shift's summary (hearts, wallet and score
+after it, and its counters) is recorded when the shift ends and frozen:
+`evaluateShift` returns that recorded summary until the next shift starts, so
+shop purchases never change it.
+[`[R13] each breach costs a heart and the run ends the beat hearts reach 0`, `[R13] a run is five shifts with a shop after shifts 1-4; wallet carries over and score counts every bolt banked`, `[R13] shiftCount must match the waves, and shops follow config.shopAfterShifts`, `[R13] a finished shift summary is a frozen snapshot: shop purchases do not change it`]
 
 **R14. Shift outcome.** `evaluateOutcome` reports a shift as won when no raider
 breached, every raider was killed, and every bolt was banked. The bolt total
