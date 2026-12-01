@@ -53,7 +53,15 @@ test('[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engin
           const before = v1.runSchedule(ENCOUNTERS[id], taps, opts);
           const after = runSchedule(ENCOUNTERS[id], taps, opts);
           runs++;
-          assert.deepEqual(after.outcome, before.outcome, `${mode} ${id} ${taps.join('')} outcome`);
+          // Every field the prototype reports must match exactly. The outcome
+          // gains exactly two fields (R14), and `finished` must agree with the
+          // prototype's own state.
+          const { finished, endReason, ...rest } = after.outcome;
+          assert.deepEqual(rest, before.outcome, `${mode} ${id} ${taps.join('')} outcome`);
+          assert.deepEqual(Object.keys(after.outcome).filter((k) => !(k in before.outcome)), ['finished', 'endReason']);
+          assert.equal(finished, before.state.finished, `${mode} ${id} ${taps.join('')} finished`);
+          assert.ok(endReason === null || ['cleared', 'breach_stop'].includes(endReason));
+          assert.equal(endReason === null, !finished);
           assert.deepEqual(after.state.beatLog, before.state.beatLog, `${mode} ${id} ${taps.join('')} beat log`);
           assert.equal(after.state.finished, before.state.finished);
         }
@@ -562,4 +570,26 @@ test('[R10] the countdown never shows an entry that expired at the cap or can no
   assert.deepEqual(getNextLoadInfo(state), { id: 'E1', type: 'bolt', beat: 1, beatsUntil: 1 });
   stepBeat(state, false);
   assert.equal(getNextLoadInfo(state), null);
+});
+
+// ---------- fixes from the second PR #4 review ----------
+
+test('[R14] a shift still in progress is never a win, even with a raider still scheduled to board', () => {
+  // Codex's reproduction: the bolt banks, the beat-11 raider has not boarded.
+  const wave = { entries: [{ beat: 1, type: 'bolt' }, { beat: 11, type: 'raider', hp: 2 }] };
+  const { state, outcome } = runSchedule(wave, [], { maxBeats: 10 });
+  assert.deepEqual([state.counters.banks, state.finished], [1, false]);
+  assert.deepEqual(
+    [outcome.finished, outcome.endReason, outcome.workshopSafe, outcome.win],
+    [false, null, false, false],
+  );
+  // Played out with no taps, the raider boards and breaches: finished, lost.
+  const full = runSchedule(wave, [], { maxBeats: 40 }).outcome;
+  assert.deepEqual([full.finished, full.endReason, full.breaches, full.win], [true, 'cleared', 1, false]);
+  // A shift that clears with everything banked is a win, and says it finished.
+  const cleared = runSchedule({ entries: bolts(1) }, [], { maxBeats: 40 }).outcome;
+  assert.deepEqual([cleared.finished, cleared.endReason, cleared.win], [true, 'cleared', true]);
+  // Cut off before it clears, the same shift is not a win yet.
+  const cut = runSchedule({ entries: bolts(1) }, [], { maxBeats: 3 }).outcome;
+  assert.deepEqual([cut.finished, cut.win], [false, false]);
 });

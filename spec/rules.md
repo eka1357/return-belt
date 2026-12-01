@@ -78,7 +78,8 @@ The schedule length is the beat of the shift's last entry. If the shift has not
 cleared by the end of beat schedule length + `capExtraBeats` (20), it ends there
 (`'cap'`): every raider still on the belt or still waiting to board counts as a
 breach, bolts on the belt are stranded (neither banked nor scrapped), and bolts
-not yet dropped are lost.
+not yet dropped are lost. Until a shift ends it is not finished (`finished:
+false`, `endReason: null`).
 [`[R12] a shift ends on the beat its schedule is spent and the belt is empty`, `[R12] at the cap (schedule length + 20) every raider left counts as a breach and the shift ends`, `[R12] raiders still waiting to board at the cap also count as breaches`]
 
 **R13. Runs.** A run starts with `startingHearts` (3) hearts, an empty wallet and
@@ -92,10 +93,15 @@ after it, and its counters) is recorded when the shift ends and frozen:
 shop purchases never change it.
 [`[R13] each breach costs a heart and the run ends the beat hearts reach 0`, `[R13] a run is five shifts with a shop after shifts 1-4; wallet carries over and score counts every bolt banked`, `[R13] shiftCount must match the waves, and shops follow config.shopAfterShifts`, `[R13] a finished shift summary is a frozen snapshot: shop purchases do not change it`]
 
-**R14. Shift outcome.** `evaluateOutcome` reports a shift as won when no raider
-breached, every raider was killed, and every bolt was banked. The bolt total
-counts bolts on the belt at the start, legacy `loads`, and bolt wave entries.
-[`[outcome] bolts that arrive as wave entries count toward the bolt total: banking the only bolt wins, scrapping it loses`]
+**R14. Shift outcome.** `evaluateOutcome` reports a shift as won only when it has
+ended by clearing (`endReason: 'cleared'`, R12), with no raider breached, every
+raider killed, and every bolt banked. A shift still in progress is never a win.
+Its outcome says so with `finished: false` and `endReason: null`. A raider
+still waiting to board counts as not killed, so `workshopSafe` is false while
+one is pending. The bolt total counts bolts on the belt at the start, legacy
+`loads`, and bolt wave entries. `finished` and `endReason` are the only fields
+added to the prototype's outcome; every other field is unchanged.
+[`[outcome] bolts that arrive as wave entries count toward the bolt total: banking the only bolt wins, scrapping it loses`, `[R14] a shift still in progress is never a win, even with a raider still scheduled to board`, `[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`]
 
 ## Order inside a beat
 

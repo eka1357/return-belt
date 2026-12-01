@@ -451,9 +451,16 @@ export function evaluateOutcome(state, encounter) {
     (encounter.bolts?.length || 0) +
     (encounter.loads?.length || 0) +
     (encounter.entries || []).filter((e) => e.type === 'bolt').length;
-  const workshopSafe = state.counters.breaches === 0 && state.raiders.every((r) => r.status === 'killed');
+  // Raiders still waiting to board are not killed, so the workshop is not safe.
+  const raiderPending = state.scheduledLoads.some((l) => l.type === 'raider' && !l.loaded);
+  const workshopSafe =
+    state.counters.breaches === 0 && !raiderPending && state.raiders.every((r) => r.status === 'killed');
   const allBoltsBanked = state.counters.banks === totalBolts;
-  const win = state.counters.breaches === 0 && allBoltsBanked && workshopSafe;
+  // R14: only a shift that has ended by clearing can be a win.
+  const finished = Boolean(state.finished);
+  const endReason = state.endReason ?? null;
+  const win =
+    finished && endReason === 'cleared' && state.counters.breaches === 0 && allBoltsBanked && workshopSafe;
 
   let decisiveBeat = state.decisiveBeat;
   if (decisiveBeat === null) {
@@ -486,6 +493,8 @@ export function evaluateOutcome(state, encounter) {
   return {
     totalBolts,
     win,
+    finished,
+    endReason,
     workshopSafe,
     allBoltsBanked,
     breaches: state.counters.breaches,
