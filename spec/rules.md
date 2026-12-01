@@ -87,6 +87,11 @@ that beat (`result: 'out_of_hearts'`). After the last shift it ends with
 `result: 'survived'`.
 [`[R13] each breach costs a heart and the run ends the beat hearts reach 0`, `[R13] a run is five shifts with a shop after shifts 1-4; wallet carries over and score counts every bolt banked`, `[R13] shiftCount must match the waves, and shops follow config.shopAfterShifts`]
 
+**R14. Shift outcome.** `evaluateOutcome` reports a shift as won when no raider
+breached, every raider was killed, and every bolt was banked. The bolt total
+counts bolts on the belt at the start, legacy `loads`, and bolt wave entries.
+[`[outcome] bolts that arrive as wave entries count toward the bolt total: banking the only bolt wins, scrapping it loses`]
+
 ## Order inside a beat
 
 1. Direction: take or reject the tap; set the belt direction for this beat.

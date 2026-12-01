@@ -443,7 +443,12 @@ export function stepBeat(state, tapRequested = false) {
 }
 
 export function evaluateOutcome(state, encounter) {
-  const totalBolts = (encounter.bolts?.length || 0) + (encounter.loads?.length || 0);
+  // Every bolt the shift could bank: on the belt at the start, legacy loads,
+  // and bolt wave entries.
+  const totalBolts =
+    (encounter.bolts?.length || 0) +
+    (encounter.loads?.length || 0) +
+    (encounter.entries || []).filter((e) => e.type === 'bolt').length;
   const workshopSafe = state.counters.breaches === 0 && state.raiders.every((r) => r.status === 'killed');
   const allBoltsBanked = state.counters.banks === totalBolts;
   const win = state.counters.breaches === 0 && allBoltsBanked && workshopSafe;

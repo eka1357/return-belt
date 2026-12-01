@@ -509,3 +509,16 @@ test('[data] validateWaves rejects malformed waves', () => {
   assert.match(validateWaves({ version: 2, shifts: [] }).join(), /version must be 1/);
   assert.throws(() => api.createRun({ shiftCount: 1 }, wavesOf(shiftOf(bolts(2, 2))), 1), /Invalid waves/);
 });
+
+// ---------- fixes from the PR #4 review ----------
+
+test('[outcome] bolts that arrive as wave entries count toward the bolt total: banking the only bolt wins, scrapping it loses', () => {
+  const wave = { entries: [{ beat: 1, type: 'bolt' }] };
+  const banked = runSchedule(wave, []).outcome;
+  assert.deepEqual([banked.totalBolts, banked.banks, banked.scraps, banked.win], [1, 1, 0, true]);
+  const scrapped = runSchedule(wave, [true]).outcome;
+  assert.deepEqual([scrapped.totalBolts, scrapped.banks, scrapped.scraps, scrapped.win], [1, 0, 1, false]);
+  // Starting bolts and legacy loads still count as before.
+  const mixed = runSchedule({ bolts: [{ pos: 5 }], loads: [{ beat: 2 }], entries: bolts(4) }, []).outcome;
+  assert.equal(mixed.totalBolts, 3);
+});
