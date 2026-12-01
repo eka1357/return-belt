@@ -1,0 +1,194 @@
+# Return Belt: rules contract
+
+This is the contract for the rules engine (`src/sim/`). Every statement below is
+checked by a test; the test name is given in brackets and lives in
+`test/engine-v2.test.mjs` unless another file is named. A change to any game
+outcome needs the matching change here and a test, in the same pull request
+(AGENTS.md rule 6). The design brief this comes from is `spec/design.md`.
+
+Names: a **beat** is one engine step. **Belt items** are raiders and bolts. A
+**pulse** is the backward run a tap starts. Numbers in `code` are config keys
+(table at the end); the default values are shown in brackets.
+
+## Rules
+
+**R1. Belt.** The belt has `cellCount` (7) cells, numbered 0 to 6. The loader
+and chute are at `loaderCell` (0), the riveters on `riveterCells` ([3]), the
+workshop door at `doorCell` (6).
+[`[config] defaults are the prototype values and every constant is overridable`]
+
+**R2. Beats.** The engine advances only when `stepBeat` is called. Each beat,
+every item on the belt moves exactly one cell in the belt's direction for that
+beat. `beatMs` (1200) and `testBeatMs` (900) are presentation timings; the
+engine has no clock.
+[`[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`]
+
+**R3. Direction.** The belt runs forward (toward the door) on every beat that is
+not a backward beat of a pulse.
+[`sim.test.mjs: Taps during reversing or rearming beats are rejected and never silently queued`]
+
+**R4. The lever.** A tap made while the lever is `ready` arms a pulse that starts
+on the next beat: that beat and the following ones, `reverseBeats` (2) in all,
+run backward, then `rearmBeats` (2) beats run forward, and the lever is `ready`
+again after that. A tap during a backward or rearm beat is rejected, counted in
+`rejectedTaps`, and never carried to a later beat. (In the engine, the tap is
+passed to the `stepBeat` call for the beat it arms.)
+[`sim.test.mjs: Taps during reversing or rearming beats are rejected and never silently queued`, `[config] defaults are the prototype values and every constant is overridable`]
+
+**R5. Riveters.** A raider whose position changes this beat and ends on any
+riveter cell loses `riveterDamage` (1) HP, whichever side it came from. A raider
+that did not change cell is not hit. A raider at 0 HP is destroyed (`killed`).
+[`[R5] a raider is hit on arriving at a riveter cell from either side, and only on arrival`]
+
+**R6. Raiders and breaches.** Wave raiders carry 2 to 4 HP. A raider that
+reaches `doorCell` and was not destroyed this beat breaches: it is removed and
+the run loses one heart.
+[`[R13] each breach costs a heart and the run ends the beat hearts reach 0`]
+
+**R7. Bank and scrap.** A bolt that reaches `doorCell` is banked: +1 wallet and
++1 score. A bolt moved below cell 0 is scrapped.
+[`[R9] a bolt dropped on a backward beat is scrapped at once; one dropped on a forward beat moves to cell 1`, `[R13] a run is five shifts with a shop after shifts 1-4; wallet carries over and score counts every bolt banked`]
+
+**R8. Waiting raiders.** A raider moved below cell 0 stays on cell 0 instead.
+[`[R10] a raider boarding on a backward beat stays on cell 0 and waits (R8)`]
+
+**R9. Bolt drops.** A scheduled bolt is placed on `loaderCell` at the start of
+its beat, before movement. If that beat runs backward, the bolt is scrapped on
+the same beat.
+[`[R9] a bolt dropped on a backward beat is scrapped at once; one dropped on a forward beat moves to cell 1`]
+
+**R10. Raider boarding.** A scheduled raider is placed on `loaderCell` at the
+start of its beat, before movement, with the HP from the wave entry. No two
+entries in a shift share a beat (enforced by `validateWaves`). For the
+countdown, the engine exposes the next entry and how many beats remain until it
+drops (`getNextLoadInfo`).
+[`[R10] raiders board on cell 0 at the start of their beat, before movement`, `[data] validateWaves rejects malformed waves`]
+
+**R11. Loader hold.** If a raider is on `loaderCell` at the start of a beat, no
+entry drops that beat; it is held. Held entries drop on the first beat the cell
+is free, one per beat, in schedule order. This applies to bolts and raiders
+alike. It is off in the `free_toggle` diagnostic mode.
+[`[R11] drops hold while a raider waits on cell 0 and are released one per beat in schedule order`, `[R11] a waiting raider also holds raider spawns`, `[R11] the hold is off in the free_toggle diagnostic mode (prototype behaviour)`]
+
+**R12. Shift end and cap.** A shift ends on the first beat after which every
+entry has dropped and no raider or bolt is on the belt (`endReason: 'cleared'`).
+The schedule length is the beat of the shift's last entry. If the shift has not
+cleared by the end of beat schedule length + `capExtraBeats` (20), it ends there
+(`'cap'`): every raider still on the belt or still waiting to board counts as a
+breach, bolts on the belt are stranded (neither banked nor scrapped), and bolts
+not yet dropped are lost.
+[`[R12] a shift ends on the beat its schedule is spent and the belt is empty`, `[R12] at the cap (schedule length + 20) every raider left counts as a breach and the shift ends`, `[R12] raiders still waiting to board at the cap also count as breaches`]
+
+**R13. Runs.** A run starts with `startingHearts` (3) hearts, an empty wallet and
+score 0, and plays `shiftCount` (5) shifts in order. The wallet (unspent bolts)
+carries over between shifts. Score = total bolts banked in the run, including
+chute-net saves; spending never lowers it. When hearts reach 0 the run ends on
+that beat (`result: 'out_of_hearts'`). After the last shift it ends with
+`result: 'survived'`.
+[`[R13] each breach costs a heart and the run ends the beat hearts reach 0`, `[R13] a run is five shifts with a shop after shifts 1-4; wallet carries over and score counts every bolt banked`, `[R13] shiftCount must match the waves, and shops follow config.shopAfterShifts`]
+
+## Order inside a beat
+
+1. Direction: take or reject the tap; set the belt direction for this beat.
+2. Drops: place at most one due entry on `loaderCell` (R9 to R11).
+3. Movement: every item moves one cell; raiders stop at cell 0 (R8).
+4. Riveter hits (R5).
+5. Breaches (R6).
+6. Scrap and bank (R7).
+7. Cap (R12).
+8. End check (R12, R13).
+
+Checked by `[R9] a bolt dropped on a backward beat is scrapped at once; …` (drop
+before movement) and `[defender] second riveter: …` (a raider boarding forward
+onto a cell-1 riveter is hit on its boarding beat: drops, then movement, then
+hits).
+
+## Shop and defenders
+
+**D1.** The shop opens after each shift in `shopAfterShifts` ([1, 2, 3, 4]) if
+the run is not over. Buying is optional; `startNextShift` closes the shop.
+Purchases outside the shop are refused (`shop_closed`).
+[`[defender] the shop refuses purchases when closed, unaffordable or unknown; costs come from config`]
+
+**D2.** Each defender can be bought once (`already_owned`) and costs
+`costs.<defender>` bolts from the wallet (`not_enough_bolts`). A refused purchase
+costs nothing.
+[same test, and each defender test below]
+
+**D3. Second riveter** (`costs.secondRiveter`, 8): adds a riveter on one chosen
+cell from `secondRiveterCells` ([1, 2, 4, 5]), from the next shift on. Any other
+cell is refused (`invalid_cell`).
+[`[defender] second riveter: costs 8, goes on a chosen cell in {1,2,4,5}, hits raiders there, bought once`]
+
+**D4. Chute net** (`costs.chuteNet`, 5): at the end of each shift with at least
+one scrapped bolt, banks one bolt (+1 wallet, +1 score), reported as
+`chuteNetBanks`.
+[`[defender] chute net: costs 5, banks the first scrapped bolt of each shift at shift end`]
+
+**D5. Door plate** (`costs.doorPlate`, 6): +1 heart at once, never above
+`maxHearts` (5). Refused if hearts are already at `maxHearts` (`hearts_full`).
+[`[defender] door plate: costs 6, +1 heart up to 5, bought once`]
+
+**D6. Retry shift.** `retryShift` restores hearts, wallet, score and defenders to
+their values at the start of the current shift and replays it from beat 0.
+[`[session] retryShift restores hearts, wallet, score and defenders to the start of the shift`]
+
+**D7. Determinism.** The same waves, config, tap schedule and shop choices always
+give the same beat logs and results. The rules use no randomness; the `seed`
+given to `createRun` is stored for seeded content.
+[`[determinism] a full run replays identically from a fixed tap schedule and shop plan`]
+
+## Prototype compatibility
+
+The six prototype encounters (A, B, EASY_A, EASY_B, U1, U2) start with items
+already on the belt and have no cap. On them the engine gives exactly the same
+beat logs and outcomes as the prototype engine (frozen in
+`test/fixtures/engine-v1.js`) for every 10-beat tap schedule, in both modes,
+with and without `stopOnBreach`. `data/waves.json` holds a placeholder shift
+that reproduces fixture A beat for beat using only wave entries.
+[`[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`, `[regression] single-tap winners and baseline bot results are unchanged for all six encounters`, `[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat`]
+
+## Config
+
+All values live in `DEFAULT_CONFIG` (`src/sim/config.js`) and can be overridden
+per run with `createRun(config, …)`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `cellCount` | 7 | Cells on the belt, 0 to 6 |
+| `loaderCell` | 0 | Where entries drop. Must be 0: the chute is below cell 0 |
+| `riveterCells` | [3] | Riveter cells before any defender |
+| `doorCell` | 6 | Workshop door; must be `cellCount - 1` |
+| `reverseBeats` | 2 | Backward beats per pulse (at least 1) |
+| `rearmBeats` | 2 | Forward rearm beats per pulse |
+| `riveterDamage` | 1 | HP lost per riveter hit |
+| `beatMs` | 1200 | Beat length in player builds (presentation only) |
+| `testBeatMs` | 900 | Beat length under test (presentation only) |
+| `startingHearts` | 3 | Hearts at run start |
+| `maxHearts` | 5 | Upper limit on hearts |
+| `shiftCount` | 5 | Shifts per run; must equal the number of shifts in the waves |
+| `capExtraBeats` | 20 | Cap = schedule length + this |
+| `shopAfterShifts` | [1, 2, 3, 4] | Shifts followed by a shop |
+| `secondRiveterCells` | [1, 2, 4, 5] | Allowed cells for the second riveter |
+| `costs.secondRiveter` | 8 | Bolts |
+| `costs.chuteNet` | 5 | Bolts |
+| `costs.doorPlate` | 6 | Bolts |
+
+Raider HP (2 to 4) belongs to the wave format, not config: see
+`data/waves.schema.json` and `validateWaves` in `src/sim/waves.js`.
+
+## Open questions (choices made until decided)
+
+1. **Door plate "+1 heart up to 5" vs "each bought once".** Bought once, the plate
+   can only take hearts from 3 to 4, so "up to 5" never binds. Implemented as
+   bought once. If it should be buyable more than once, say so.
+2. **Par** is not defined in the design, so nothing reports it yet. The rule
+   about fixing the second riveter on cell 4 depends on par and is not applied;
+   set `secondRiveterCells: [4]` to apply it.
+3. **"Waits on cell 0" (R11)** means a raider is on cell 0 when drops happen,
+   even if the belt then carries it forward on that beat.
+4. **Held entries** drop one per beat, so two entries never land together.
+5. **Cap leftovers**: raiders not yet boarded count as breaches; bolts on the
+   belt or not yet dropped are lost and do not trigger the chute net.
+6. **Run start**: wallet and score start at 0.
+7. **The chute net** still pays out if the shift ends because hearts ran out.
