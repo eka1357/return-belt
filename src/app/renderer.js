@@ -339,8 +339,9 @@ export class WorkshopRenderer {
       const prevBolt = prevSnapshot?.bolts.find((b) => b.id === bolt.id);
       const justLoaded = bolt.loadedOnBeat === currSnapshot.beat && !prevBolt;
 
-      if (bolt.status === 'banked' && slideT >= 1) continue;
-      if (bolt.status === 'scrapped' && slideT >= 1) continue;
+      if (bolt.status === 'banked' || bolt.status === 'scrapped') {
+        if (bolt.endBeat !== currSnapshot.beat || slideT >= 1) continue;
+      }
 
       let x;
       let y = BELT_Y - 8;
@@ -380,8 +381,12 @@ export class WorkshopRenderer {
 
     for (const raider of currSnapshot.raiders) {
       const prevRaider = prevSnapshot?.raiders.find((r) => r.id === raider.id);
-      if (raider.status === 'killed' && slideT >= 0.85) continue;
-      if (raider.status === 'breached' && slideT >= 1) continue;
+      if (raider.status === 'killed') {
+        if (raider.endBeat !== currSnapshot.beat || slideT >= 0.85) continue;
+      }
+      if (raider.status === 'breached') {
+        if (raider.endBeat !== currSnapshot.beat || slideT >= 1) continue;
+      }
 
       const startPos = prevRaider ? prevRaider.pos : raider.prevPos;
       const interpCell = startPos + (raider.pos - startPos) * t;
