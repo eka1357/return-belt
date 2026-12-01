@@ -1,0 +1,511 @@
+// Tests for the shift/run engine (engine-v2). Rule ids in brackets refer to
+// spec/rules.md; every rule there names the test that checks it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import * as v1 from './fixtures/engine-v1.js';
+import { createInitialState, runSchedule, stepBeat } from '../src/sim/engine.js';
+import { DEFAULT_CONFIG, resolveConfig } from '../src/sim/config.js';
+import { validateWaves } from '../src/sim/waves.js';
+import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
+import { evaluatePoliciesOnEncounter, findWinningSingleTapBeats } from '../src/sim/policies.js';
+import * as api from '../src/sim/api.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+
+// ---------- helpers ----------
+
+function shiftOf(entries, id = 'test') {
+  return { id, entries };
+}
+
+function wavesOf(...shifts) {
+  return { version: 1, shifts };
+}
+
+function bolts(...beats) {
+  return beats.map((beat) => ({ beat, type: 'bolt' }));
+}
+
+function playShift(entries, taps = [], options = {}) {
+  const state = createInitialState({ entries }, options);
+  for (let i = 0; !state.finished && i < 200; i++) stepBeat(state, Boolean(taps[i]));
+  return state;
+}
+
+const noTaps = () => false;
+
+// ---------- regression ----------
+
+test('[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule', () => {
+  const beats = 10;
+  let runs = 0;
+  for (const mode of ['committed', 'free_toggle']) {
+    for (const stopOnBreach of [false, true]) {
+      for (const id of ENCOUNTER_ORDER) {
+        for (let mask = 0; mask < 1 << beats; mask++) {
+          const taps = Array.from({ length: beats }, (_, i) => (mask >> i) & 1);
+          const opts = { maxBeats: beats, mode, stopOnBreach };
+          const before = v1.runSchedule(ENCOUNTERS[id], taps, opts);
+          const after = runSchedule(ENCOUNTERS[id], taps, opts);
+          runs++;
+          assert.deepEqual(after.outcome, before.outcome, `${mode} ${id} ${taps.join('')} outcome`);
+          assert.deepEqual(after.state.beatLog, before.state.beatLog, `${mode} ${id} ${taps.join('')} beat log`);
+          assert.equal(after.state.finished, before.state.finished);
+        }
+      }
+    }
+  }
+  assert.equal(runs, 2 * 2 * 6 * 1024);
+});
+
+test('[regression] single-tap winners and baseline bot results are unchanged for all six encounters', () => {
+  for (const id of ENCOUNTER_ORDER) {
+    const enc = ENCOUNTERS[id];
+    assert.deepEqual(findWinningSingleTapBeats(enc), enc.expectedWinningSingleBeats, id);
+    const now = evaluatePoliciesOnEncounter(enc);
+    for (const [policyId, res] of Object.entries(now)) {
+      const before = v1.runSchedule(enc, (s, b) => {
+        // Same bots, run on the frozen engine.
+        const fns = {
+          forward_only: () => false,
+          always_rearm: (st) => st.phase === 'ready',
+          fixed_beat_1: (_, nb) => nb === 1,
+          fixed_beat_2: (_, nb) => nb === 2,
+          fixed_every_5: (_, nb) => nb % 5 === 1,
+          last_safe_raider: (st) => st.phase === 'ready' && st.raiders.some((r) => r.status === 'alive' && r.pos === 5),
+        };
+        return fns[policyId](s, b);
+      }, { maxBeats: 16 }).outcome;
+      assert.equal(res.win, before.win, `${id} ${policyId} win`);
+      assert.equal(res.banks, before.banks, `${id} ${policyId} banks`);
+      assert.equal(res.breaches, before.breaches, `${id} ${policyId} breaches`);
+      assert.equal(res.scraps, before.scraps, `${id} ${policyId} scraps`);
+    }
+  }
+});
+
+// ---------- config ----------
+
+test('[config] defaults are the prototype values and every constant is overridable', () => {
+  const cfg = resolveConfig();
+  assert.deepEqual(cfg, {
+    cellCount: 7,
+    loaderCell: 0,
+    riveterCells: [3],
+    doorCell: 6,
+    reverseBeats: 2,
+    rearmBeats: 2,
+    riveterDamage: 1,
+    beatMs: 1200,
+    testBeatMs: 900,
+    startingHearts: 3,
+    maxHearts: 5,
+    shiftCount: 5,
+    capExtraBeats: 20,
+    shopAfterShifts: [1, 2, 3, 4],
+    secondRiveterCells: [1, 2, 4, 5],
+    costs: { secondRiveter: 8, chuteNet: 5, doorPlate: 6 },
+  });
+  assert.ok(Object.isFrozen(DEFAULT_CONFIG));
+  assert.equal(resolveConfig({ costs: { chuteNet: 2 } }).costs.secondRiveter, 8, 'partial costs keep other defaults');
+  assert.throws(() => resolveConfig({ riveterCells: [6] }), /riveter cell 6/);
+  assert.throws(() => resolveConfig({ doorCell: 5 }), /doorCell/);
+  assert.throws(() => resolveConfig({ startingHearts: 6 }), /startingHearts/);
+
+  // Pulse lengths come from config: a 3-beat pulse reverses three times.
+  const t = createInitialState({ raiders: [{ pos: 5, hp: 9 }] }, { config: { reverseBeats: 3, rearmBeats: 1 } });
+  for (const tap of [1, 0, 0, 0, 0]) stepBeat(t, Boolean(tap));
+  assert.deepEqual(t.beatLog.map((b) => b.direction), [-1, -1, -1, 1, 1]);
+  assert.deepEqual(t.beatLog.map((b) => b.phaseAfter), ['reversing', 'reversing', 'rearming', 'ready', 'ready']);
+});
+
+// ---------- spawns (rules 9, 10) ----------
+
+test('[R10] raiders board on cell 0 at the start of their beat, before movement', () => {
+  const s = playShift([{ beat: 2, type: 'raider', hp: 3, id: 'R' }], [], { capBeat: 30 });
+  assert.equal(s.beatLog[0].raiders.length, 0, 'nothing on the belt before beat 2');
+  const b2 = s.beatLog[1];
+  assert.deepEqual(b2.events[0], { type: 'spawn', beat: 2, raiderId: 'R', pos: 0, hp: 3 });
+  assert.deepEqual(b2.raiders, [{ id: 'R', prevPos: 0, pos: 1, hp: 3, status: 'alive' }]);
+});
+
+test('[R10] a raider boarding on a backward beat stays on cell 0 and waits (R8)', () => {
+  const s = playShift([{ beat: 2, type: 'raider', hp: 2, id: 'R' }], [1], { capBeat: 30 });
+  const b2 = s.beatLog[1];
+  assert.equal(b2.direction, -1);
+  assert.deepEqual(b2.raiders[0], { id: 'R', prevPos: 0, pos: 0, hp: 2, status: 'alive' });
+});
+
+test('[R9] a bolt dropped on a backward beat is scrapped at once; one dropped on a forward beat moves to cell 1', () => {
+  const s = playShift(bolts(1, 4), [1], { capBeat: 30 });
+  assert.deepEqual(s.beatLog[0].bolts[0], { id: 'E1', prevPos: 0, pos: -1, status: 'scrapped' });
+  assert.equal(s.beatLog[3].bolts[1].pos, 1);
+  assert.equal(s.counters.scraps, 1);
+  assert.equal(s.counters.banks, 1);
+});
+
+// ---------- hold (rule 11) ----------
+
+test('[R11] drops hold while a raider waits on cell 0 and are released one per beat in schedule order', () => {
+  const entries = [
+    { beat: 1, type: 'raider', hp: 4, id: 'R' },
+    { beat: 3, type: 'bolt', id: 'B1' },
+    { beat: 5, type: 'bolt', id: 'B2' },
+  ];
+  // Tap on beat 2: the raider is pushed to cell 0 on beat 2 and waits there on beat 3.
+  const s = playShift(entries, [0, 1], { capBeat: 40 });
+  const ev = (beat) => s.beatLog[beat - 1].events.map((e) => `${e.type}:${e.entryId || e.boltId || e.raiderId}`);
+  assert.deepEqual(ev(3), ['hold:B1']);
+  assert.deepEqual(ev(4), ['hold:B1']);
+  assert.deepEqual(ev(5), ['load:B1'], 'B1 drops on the first beat the raider is off cell 0');
+  assert.deepEqual(ev(6).filter((e) => e.startsWith('load')), ['load:B2'], 'B2 (due beat 5) waits one more beat');
+  assert.deepEqual(s.bolts.map((b) => [b.id, b.loadedOnBeat]), [['B1', 5], ['B2', 6]]);
+});
+
+test('[R11] a waiting raider also holds raider spawns', () => {
+  const entries = [
+    { beat: 1, type: 'raider', hp: 4, id: 'R1' },
+    { beat: 3, type: 'raider', hp: 2, id: 'R2' },
+  ];
+  const s = playShift(entries, [0, 1], { capBeat: 40 });
+  assert.deepEqual(s.beatLog[2].events.map((e) => e.type), ['hold']);
+  assert.equal(s.raiders.find((r) => r.id === 'R2').spawnedOnBeat, 5);
+});
+
+test('[R11] the hold is off in the free_toggle diagnostic mode (prototype behaviour)', () => {
+  const s = createInitialState({ entries: [{ beat: 1, type: 'raider', hp: 4 }, ...bolts(3)] }, { mode: 'free_toggle' });
+  assert.equal(s.holdDropsWhileRaiderWaits, false);
+});
+
+// ---------- riveter (rule 5) ----------
+
+test('[R5] a raider is hit on arriving at a riveter cell from either side, and only on arrival', () => {
+  // Forward onto 3 (beat 3), forward to 4, pulse back onto 3 (beat 5), back to 2, forward onto 3 (beat 7).
+  const s = playShift([{ beat: 1, type: 'raider', hp: 3, id: 'R' }], [0, 0, 0, 0, 1], { capBeat: 40 });
+  const hitBeats = s.beatLog.filter((b) => b.hits > 0).map((b) => b.beat);
+  assert.deepEqual(hitBeats, [3, 5, 7]);
+  assert.equal(s.raiders[0].status, 'killed');
+  assert.equal(s.raiders[0].endBeat, 7);
+});
+
+// ---------- shift end and cap (rule 12) ----------
+
+test('[R12] a shift ends on the beat its schedule is spent and the belt is empty', () => {
+  const s = playShift([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(2)], [], { capBeat: 22 });
+  // Raider: hit at 3, breaches on beat 6. Bolt dropped beat 2 banks on beat 7.
+  assert.equal(s.endReason, 'cleared');
+  assert.equal(s.beat, 7);
+  assert.equal(s.counters.breaches, 1);
+  assert.equal(s.counters.banks, 1);
+});
+
+test('[R12] at the cap (schedule length + 20) every raider left counts as a breach and the shift ends', () => {
+  const waves = wavesOf(shiftOf([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(2)]));
+  const run = api.createRun({ shiftCount: 1 }, waves, 1);
+  // Tapping whenever ready keeps the raider shuttling between cells 0 and 2.
+  const summary = api.runShift(run, (s) => s.phase === 'ready' && s.beat >= 1);
+  assert.equal(summary.endReason, 'cap');
+  assert.equal(summary.capBeat, 2 + 20);
+  assert.equal(summary.beats, 22);
+  assert.equal(summary.breaches, 1);
+  assert.equal(run.hearts, 2);
+});
+
+test('[R12] raiders still waiting to board at the cap also count as breaches', () => {
+  const entries = [
+    { beat: 1, type: 'raider', hp: 4, id: 'R1' },
+    { beat: 3, type: 'raider', hp: 2, id: 'R2' },
+  ];
+  // Cap on beat 4: R1 is pinned on cell 0, so R2 never boards.
+  const s = playShift(entries, [0, 1], { capBeat: 4 });
+  assert.equal(s.endReason, 'cap');
+  assert.equal(s.counters.breaches, 2);
+  const capEvents = s.beatLog[3].events.filter((e) => e.atCap);
+  assert.deepEqual(capEvents.map((e) => e.raiderId), ['R1', 'R2']);
+});
+
+// ---------- hearts and run end (rule 13) ----------
+
+test('[R13] each breach costs a heart and the run ends the beat hearts reach 0', () => {
+  const entries = [
+    { beat: 1, type: 'raider', hp: 2 },
+    { beat: 3, type: 'raider', hp: 2 },
+    { beat: 5, type: 'raider', hp: 2 },
+    ...bolts(30),
+  ];
+  const run = api.createRun({ shiftCount: 2 }, wavesOf(shiftOf(entries, 's1'), shiftOf(bolts(1), 's2')), 1);
+  const heartsByBeat = [];
+  while (run.phase === 'shift') {
+    api.stepBeat(run, false);
+    heartsByBeat.push(run.hearts);
+  }
+  assert.equal(heartsByBeat.indexOf(2) + 1, 6, 'first breach on beat 6');
+  assert.equal(heartsByBeat.indexOf(1) + 1, 8, 'second breach on beat 8');
+  assert.equal(heartsByBeat.length, 10, 'third breach on beat 10 ends the run');
+  assert.equal(run.hearts, 0);
+  assert.equal(run.phase, 'over');
+  assert.equal(run.result, 'out_of_hearts');
+  assert.equal(run.history.length, 1, 'shift 2 never starts');
+  assert.equal(run.history[0].endReason, 'out_of_hearts');
+  assert.equal(api.stepBeat(run, true), run, 'stepBeat after the run is over does nothing');
+  assert.equal(run.shift.beat, 10);
+});
+
+test('[R13] a run is five shifts with a shop after shifts 1-4; wallet carries over and score counts every bolt banked', () => {
+  const waves = wavesOf(
+    shiftOf(bolts(1, 2, 3, 4, 5, 6, 7, 8), 's1'),
+    shiftOf(bolts(1, 2, 3, 4, 5), 's2'),
+    shiftOf(bolts(1, 2, 3, 4, 5, 6), 's3'),
+    shiftOf(bolts(1, 2, 3, 4, 5, 6, 7), 's4'),
+    shiftOf(bolts(1, 2, 3, 4, 5, 6, 7, 8), 's5')
+  );
+  const run = api.createRun({}, waves, 42);
+  const phases = [];
+  const buys = [['secondRiveter', { cell: 4 }], ['chuteNet'], ['doorPlate'], null];
+  for (let n = 1; n <= 5; n++) {
+    assert.equal(run.shiftNumber, n);
+    api.runShift(run, noTaps);
+    phases.push(run.phase);
+    if (n < 5) {
+      const buy = buys[n - 1];
+      if (buy) assert.deepEqual(api.buyDefender(run, ...buy), { ok: true });
+      api.startNextShift(run);
+    }
+  }
+  assert.deepEqual(phases, ['shop', 'shop', 'shop', 'shop', 'over']);
+  assert.equal(run.result, 'survived');
+  assert.deepEqual(run.history.map((h) => h.banks), [8, 5, 6, 7, 8]);
+  assert.deepEqual(run.history.map((h) => h.walletAfter), [8, 5, 6, 7, 15]);
+  assert.equal(run.score, 34, 'score = all bolts banked, spending does not lower it');
+  assert.equal(run.wallet, 34 - 8 - 5 - 6);
+  assert.equal(run.hearts, 4);
+});
+
+test('[R13] shiftCount must match the waves, and shops follow config.shopAfterShifts', () => {
+  assert.throws(() => api.createRun({}, wavesOf(shiftOf(bolts(1))), 1), /shiftCount is 5/);
+  const run = api.createRun({ shiftCount: 2, shopAfterShifts: [] }, wavesOf(shiftOf(bolts(1)), shiftOf(bolts(1))), 1);
+  api.runShift(run, noTaps);
+  assert.equal(run.phase, 'shift', 'no shop: the next shift starts straight away');
+  assert.equal(run.shiftNumber, 2);
+});
+
+// ---------- defenders ----------
+
+function runToShopWith(boltCount, extraShifts, config = {}) {
+  const waves = wavesOf(shiftOf(bolts(...Array.from({ length: boltCount }, (_, i) => i + 1)), 's1'), ...extraShifts);
+  const run = api.createRun({ shiftCount: 1 + extraShifts.length, ...config }, waves, 1);
+  api.runShift(run, noTaps);
+  assert.equal(run.phase, 'shop');
+  return run;
+}
+
+test('[defender] second riveter: costs 8, goes on a chosen cell in {1,2,4,5}, hits raiders there, bought once', () => {
+  const raiderShift = shiftOf([{ beat: 1, type: 'raider', hp: 2 }], 's2');
+
+  const control = runToShopWith(8, [raiderShift]);
+  api.startNextShift(control);
+  assert.equal(api.runShift(control, noTaps).breaches, 1, 'without it the 2-HP raider breaches');
+
+  const run = runToShopWith(8, [raiderShift]);
+  for (const bad of [0, 3, 6, undefined]) {
+    assert.deepEqual(api.buyDefender(run, 'secondRiveter', { cell: bad }), { ok: false, reason: 'invalid_cell' });
+  }
+  assert.deepEqual(api.buyDefender(run, 'secondRiveter', { cell: 1 }), { ok: true });
+  assert.equal(run.wallet, 0);
+  assert.equal(run.defenders.secondRiveterCell, 1);
+  assert.deepEqual(api.buyDefender(run, 'secondRiveter', { cell: 2 }), { ok: false, reason: 'already_owned' });
+  api.startNextShift(run);
+  assert.deepEqual(run.shift.config.riveterCells, [1, 3]);
+  const s2 = api.runShift(run, noTaps);
+  assert.equal(s2.breaches, 0);
+  assert.equal(s2.kills, 1);
+  assert.deepEqual(run.shift.beatLog.filter((b) => b.hits).map((b) => b.beat), [1, 3], 'hit on cell 1 the beat it boards, then on cell 3');
+});
+
+test('[defender] chute net: costs 5, banks the first scrapped bolt of each shift at shift end', () => {
+  // Shift 2: tap on beat 1 so bolts dropped on beats 1 and 2 are both scrapped; bolt 3 banks.
+  const run = runToShopWith(5, [shiftOf(bolts(1, 2, 3), 's2'), shiftOf(bolts(1), 's3')]);
+  assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: true });
+  assert.equal(run.wallet, 0);
+  api.startNextShift(run);
+  const s2 = api.runShift(run, [1]);
+  assert.equal(s2.scraps, 2);
+  assert.equal(s2.banks, 1);
+  assert.equal(s2.chuteNetBanks, 1, 'only the first scrap is saved');
+  assert.equal(s2.walletAfter, 2);
+  assert.equal(s2.scoreAfter, 5 + 1 + 1);
+  api.startNextShift(run);
+  assert.equal(api.runShift(run, noTaps).chuteNetBanks, 0, 'no scrap, nothing to save');
+});
+
+test('[defender] door plate: costs 6, +1 heart up to 5, bought once', () => {
+  const run = runToShopWith(12, [shiftOf(bolts(1), 's2')]);
+  assert.deepEqual(api.buyDefender(run, 'doorPlate'), { ok: true });
+  assert.equal(run.hearts, 4);
+  assert.equal(run.wallet, 6);
+  assert.deepEqual(api.buyDefender(run, 'doorPlate'), { ok: false, reason: 'already_owned' });
+  assert.equal(run.hearts, 4);
+
+  const full = runToShopWith(6, [shiftOf(bolts(1), 's2')], { startingHearts: 5 });
+  assert.deepEqual(api.buyDefender(full, 'doorPlate'), { ok: false, reason: 'hearts_full' });
+  assert.equal(full.wallet, 6, 'a refused purchase costs nothing');
+});
+
+test('[defender] the shop refuses purchases when closed, unaffordable or unknown; costs come from config', () => {
+  const run = runToShopWith(4, [shiftOf(bolts(1), 's2')]);
+  assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: false, reason: 'not_enough_bolts' });
+  assert.deepEqual(api.buyDefender(run, 'laser'), { ok: false, reason: 'unknown_defender' });
+  api.startNextShift(run);
+  assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: false, reason: 'shop_closed' });
+
+  const cheap = runToShopWith(1, [shiftOf(bolts(1), 's2')], { costs: { chuteNet: 1 } });
+  assert.deepEqual(api.buyDefender(cheap, 'chuteNet'), { ok: true });
+  assert.equal(cheap.wallet, 0);
+});
+
+// ---------- retry ----------
+
+test('[session] retryShift restores hearts, wallet, score and defenders to the start of the shift', () => {
+  const s2 = shiftOf([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(3)], 's2');
+  const run = runToShopWith(8, [s2]);
+  api.startNextShift(run);
+  const start = { hearts: run.hearts, wallet: run.wallet, score: run.score };
+  api.runShift(run, noTaps);
+  assert.notDeepEqual({ hearts: run.hearts, wallet: run.wallet, score: run.score }, start);
+  api.retryShift(run);
+  assert.deepEqual({ hearts: run.hearts, wallet: run.wallet, score: run.score }, start);
+  assert.equal(run.phase, 'shift');
+  assert.equal(run.shift.beat, 0);
+  assert.equal(run.history.length, 1, 'the retried shift drops out of history');
+});
+
+// ---------- full-run determinism ----------
+
+// [endReason, beats, banks, chuteNetBanks, scraps, breaches, kills] per shift.
+const GOLDEN_MIXED_RUN = {
+  result: 'survived',
+  hearts: 4, // door plate bought after shift 2
+  wallet: 5, // 16 banked - 6 door plate - 5 chute net
+  score: 16, // 15 bolts at the door + 1 saved by the chute net in shift 5
+  shifts: [
+    ['cleared', 24, 3, 0, 0, 0, 2],
+    ['cleared', 24, 3, 0, 0, 0, 3],
+    ['cleared', 23, 3, 0, 0, 0, 3],
+    ['cleared', 23, 3, 0, 1, 0, 3],
+    ['cleared', 28, 3, 1, 1, 0, 4],
+  ],
+  shop: [
+    { ok: false, reason: 'not_enough_bolts' },
+    { ok: true },
+    { ok: false, reason: 'not_enough_bolts' },
+    { ok: true },
+  ],
+};
+
+const MIXED_WAVES = wavesOf(
+  shiftOf([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(3, 8), { beat: 12, type: 'raider', hp: 2 }, ...bolts(15)], 's1'),
+  shiftOf([...bolts(1), { beat: 2, type: 'raider', hp: 2 }, ...bolts(5), { beat: 9, type: 'raider', hp: 2 }, ...bolts(11), { beat: 14, type: 'raider', hp: 2 }], 's2'),
+  shiftOf([{ beat: 1, type: 'raider', hp: 3 }, ...bolts(2), { beat: 6, type: 'raider', hp: 2 }, ...bolts(8), { beat: 12, type: 'raider', hp: 3 }, ...bolts(13)], 's3'),
+  shiftOf([{ beat: 1, type: 'raider', hp: 3 }, { beat: 3, type: 'raider', hp: 2 }, ...bolts(4, 6), { beat: 9, type: 'raider', hp: 3 }, ...bolts(12, 13)], 's4'),
+  shiftOf([{ beat: 1, type: 'raider', hp: 4 }, ...bolts(2), { beat: 4, type: 'raider', hp: 2 }, ...bolts(6), { beat: 9, type: 'raider', hp: 3 }, ...bolts(10), { beat: 13, type: 'raider', hp: 2 }, ...bolts(15)], 's5')
+);
+
+function playMixedRun() {
+  const taps = (...beats) => {
+    const a = [];
+    for (const b of beats) a[b - 1] = 1;
+    return a;
+  };
+  // Recorded once from a 'tap when a raider is on cell 4 or 5 and no bolt is on cells 0-1' bot.
+  const schedules = [taps(5, 17), taps(7, 13, 19), taps(5, 11, 17), taps(6, 10, 16), taps(5, 10, 17, 21)];
+  const purchases = [['chuteNet'], ['doorPlate'], ['secondRiveter', { cell: 4 }], ['chuteNet']];
+  const run = api.createRun({}, MIXED_WAVES, 2026);
+  const shopLog = [];
+  const beatLogs = [];
+  while (run.phase !== 'over') {
+    if (run.phase === 'shop') {
+      shopLog.push(api.buyDefender(run, ...purchases[run.shiftNumber - 1]));
+      api.startNextShift(run);
+    }
+    const shiftState = run.shift;
+    api.runShift(run, schedules[run.shiftNumber - 1]);
+    beatLogs.push(shiftState.beatLog);
+  }
+  return { run, shopLog, beatLogs };
+}
+
+test('[determinism] a full run replays identically from a fixed tap schedule and shop plan', () => {
+  const a = playMixedRun();
+  const b = playMixedRun();
+  assert.deepEqual(a.beatLogs, b.beatLogs);
+  assert.deepEqual(a.run.history, b.run.history);
+  assert.deepEqual(a.shopLog, b.shopLog);
+  assert.deepEqual(
+    { hearts: a.run.hearts, wallet: a.run.wallet, score: a.run.score, result: a.run.result },
+    { hearts: b.run.hearts, wallet: b.run.wallet, score: b.run.score, result: b.run.result }
+  );
+  // Golden values: a change here is a change to game outcomes (AGENTS.md rule 6).
+  assert.deepEqual(GOLDEN_MIXED_RUN, {
+    result: a.run.result,
+    hearts: a.run.hearts,
+    wallet: a.run.wallet,
+    score: a.run.score,
+    shifts: a.run.history.map((h) => [h.endReason, h.beats, h.banks, h.chuteNetBanks, h.scraps, h.breaches, h.kills]),
+    shop: a.shopLog,
+  });
+});
+
+// ---------- data ----------
+
+test('[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat', () => {
+  const waves = readJson('data/waves.json');
+  assert.deepEqual(validateWaves(waves), []);
+  readJson('data/waves.schema.json'); // parses
+  const entries = waves.shifts[0].entries;
+
+  const lead = 4; // shift beat 4 + k == fixture beat k
+  let fixtureWins = 0;
+  for (let mask = 0; mask < 1024; mask++) {
+    const fixtureTaps = Array.from({ length: 10 }, (_, i) => (mask >> i) & 1);
+    const fixture = runSchedule(ENCOUNTERS.A, fixtureTaps, { maxBeats: 10 });
+    if (fixture.outcome.win) fixtureWins++;
+
+    const shift = createInitialState({ entries }, { capBeat: 1000 });
+    const shiftTaps = [0, 0, 0, 0, ...fixtureTaps];
+    for (let i = 0; i < shiftTaps.length && !shift.finished; i++) stepBeat(shift, Boolean(shiftTaps[i]));
+
+    const after = shift.beatLog[lead - 1];
+    assert.deepEqual(after.raiders.map((r) => [r.pos, r.hp, r.status]), [[4, 1, 'alive']]);
+    assert.deepEqual(after.bolts.map((b) => [b.pos, b.status]), [[1, 'on_belt']]);
+    fixture.state.beatLog.forEach((fb, k) => {
+      const sb = shift.beatLog[lead + k];
+      assert.ok(sb, `shift beat ${lead + k + 1} exists for schedule ${fixtureTaps.join('')}`);
+      assert.deepEqual(sb.raiders.map((r) => [r.pos, r.hp, r.status]), fb.raiders.map((r) => [r.pos, r.hp, r.status]));
+      assert.deepEqual(sb.bolts.map((b) => [b.pos, b.status]), fb.bolts.map((b) => [b.pos, b.status]));
+      assert.equal(sb.direction, fb.direction);
+    });
+  }
+  assert.equal(fixtureWins, 16);
+});
+
+test('[data] validateWaves rejects malformed waves', () => {
+  const ok = wavesOf(shiftOf([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(2)]));
+  assert.deepEqual(validateWaves(ok), []);
+  const bad = (entries) => validateWaves(wavesOf(shiftOf(entries)));
+  assert.match(bad([...bolts(2, 2)]).join(), /no two entries share a beat/);
+  assert.match(bad([...bolts(3, 2)]).join(), /greater than the previous/);
+  assert.match(bad([{ beat: 1, type: 'raider', hp: 1 }]).join(), /hp must be an integer from 2 to 4/);
+  assert.match(bad([{ beat: 1, type: 'raider', hp: 5 }]).join(), /hp must be/);
+  assert.match(bad([{ beat: 1, type: 'raider' }]).join(), /hp must be/);
+  assert.match(bad([{ beat: 1, type: 'bolt', hp: 2 }]).join(), /bolts have no hp/);
+  assert.match(bad([{ beat: 0, type: 'bolt' }]).join(), /beat must be an integer >= 1/);
+  assert.match(bad([{ beat: 1, type: 'gear' }]).join(), /type must be/);
+  assert.match(bad([{ beat: 1, type: 'bolt', speed: 2 }]).join(), /unknown key "speed"/);
+  assert.match(validateWaves({ version: 2, shifts: [] }).join(), /version must be 1/);
+  assert.throws(() => api.createRun({ shiftCount: 1 }, wavesOf(shiftOf(bolts(2, 2))), 1), /Invalid waves/);
+});
