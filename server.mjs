@@ -35,6 +35,10 @@ function getLanAddresses() {
 
 function resolveSafePath(urlPathname) {
   const decoded = decodeURIComponent(urlPathname);
+  // Refuse any path segment starting with "." (e.g. .git) so dotfiles are never served.
+  if (decoded.split(/[\\/]/).some((segment) => segment.startsWith('.'))) {
+    return null;
+  }
   const relativePath = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
   const resolved = path.resolve(ROOT_DIR, relativePath);
   if (resolved !== ROOT_DIR && !resolved.startsWith(ROOT_DIR + path.sep)) {
