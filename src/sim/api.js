@@ -6,8 +6,13 @@
 // no DOM, no timers, no Math.random. State objects are plain JSON-friendly data
 // and are mutated in place by stepBeat / runShift, like the beat engine in
 // engine.js.
-//
-// STATUS: interface stub. The functions throw until the engine-v2 branch lands.
+
+import { resolveConfig } from './config.js';
+import { createInitialState, stepBeat as stepShiftBeat } from './engine.js';
+import { scheduleLength, validateWaves } from './waves.js';
+
+export { DEFAULT_CONFIG, resolveConfig } from './config.js';
+export { validateWaves } from './waves.js';
 
 /**
  * Every tunable number in the game. Pass a partial object to createRun; missing
@@ -124,8 +129,89 @@
  * @typedef {((shiftState: object, nextBeat: number) => boolean) | Array<boolean|number>} TapPolicy
  */
 
-function notYet(name) {
-  return new Error(`api.${name} is a stub until the engine-v2 branch lands`);
+function snapshotRunValues(run) {
+  return {
+    hearts: run.hearts,
+    wallet: run.wallet,
+    score: run.score,
+    defenders: { ...run.defenders },
+  };
+}
+
+function riveterCellsFor(run) {
+  return [...run.config.riveterCells];
+}
+
+function buildShiftState(run) {
+  const n = run.shiftNumber;
+  const shift = run.waves.shifts[n - 1];
+  const entries = shift.entries.map((e, i) => ({ ...e, id: e.id || `S${n}-${i + 1}` }));
+  const state = createInitialState(
+    { raiders: [], bolts: [], loads: [], entries },
+    {
+      mode: 'committed',
+      config: { ...run.config, riveterCells: riveterCellsFor(run) },
+      capBeat: scheduleLength(shift) + run.config.capExtraBeats,
+    }
+  );
+  state.shiftNumber = n;
+  state.shiftId = shift.id;
+  state.chuteNetBanks = 0;
+  return state;
+}
+
+function beginShift(run) {
+  run.shiftStart = snapshotRunValues(run);
+  run.shift = buildShiftState(run);
+  run.phase = 'shift';
+}
+
+function summarize(run) {
+  const s = run.shift;
+  return {
+    shiftNumber: s.shiftNumber,
+    shiftId: s.shiftId,
+    ended: s.finished,
+    endReason: s.endReason,
+    beats: s.beat,
+    capBeat: s.capBeat,
+    banks: s.counters.banks,
+    chuteNetBanks: s.chuteNetBanks,
+    scraps: s.counters.scraps,
+    breaches: s.counters.breaches,
+    kills: s.counters.kills,
+    hits: s.counters.hits,
+    acceptedTaps: s.counters.acceptedTaps,
+    rejectedTaps: s.counters.rejectedTaps,
+    acceptedTapBeats: [...s.acceptedTapBeats],
+    heartsAfter: run.hearts,
+    walletAfter: run.wallet,
+    scoreAfter: run.score,
+  };
+}
+
+function applyShiftEndBonuses(run) {
+  // Defender effects at shift end are added with the defenders.
+}
+
+function finishShift(run) {
+  const s = run.shift;
+  applyShiftEndBonuses(run);
+  if (run.hearts === 0) s.endReason = 'out_of_hearts';
+  run.history.push(summarize(run));
+
+  if (run.hearts === 0) {
+    run.phase = 'over';
+    run.result = 'out_of_hearts';
+  } else if (run.shiftNumber >= run.config.shiftCount) {
+    run.phase = 'over';
+    run.result = 'survived';
+  } else if (run.config.shopAfterShifts.includes(run.shiftNumber)) {
+    run.phase = 'shop';
+  } else {
+    run.shiftNumber += 1;
+    beginShift(run);
+  }
 }
 
 /**
@@ -137,7 +223,29 @@ function notYet(name) {
  * @returns {RunState}
  */
 export function createRun(config, waves, seed) {
-  throw notYet('createRun');
+  const cfg = resolveConfig(config || {});
+  const errors = validateWaves(waves);
+  if (errors.length) throw new RangeError(`Invalid waves: ${errors.join('; ')}`);
+  if (waves.shifts.length !== cfg.shiftCount) {
+    throw new RangeError(`waves has ${waves.shifts.length} shifts but config.shiftCount is ${cfg.shiftCount}`);
+  }
+  const run = {
+    config: cfg,
+    waves: JSON.parse(JSON.stringify(waves)),
+    seed: Number(seed) >>> 0,
+    phase: 'shift',
+    result: null,
+    shiftNumber: 1,
+    hearts: cfg.startingHearts,
+    wallet: 0,
+    score: 0,
+    defenders: { secondRiveterCell: null, chuteNet: false, doorPlate: false },
+    shift: null,
+    shiftStart: null,
+    history: [],
+  };
+  beginShift(run);
+  return run;
 }
 
 /**
@@ -150,7 +258,25 @@ export function createRun(config, waves, seed) {
  * @returns {RunState}
  */
 export function stepBeat(state, tapRequested) {
-  throw notYet('stepBeat');
+  const run = state;
+  if (run.phase !== 'shift') return run;
+  const s = run.shift;
+  const breachesBefore = s.counters.breaches;
+  const banksBefore = s.counters.banks;
+
+  stepShiftBeat(s, Boolean(tapRequested));
+
+  const banked = s.counters.banks - banksBefore;
+  run.wallet += banked;
+  run.score += banked;
+  const breached = s.counters.breaches - breachesBefore;
+  if (breached > 0) run.hearts = Math.max(0, run.hearts - breached);
+  if (run.hearts === 0 && !s.finished) {
+    s.finished = true;
+    s.endReason = 'out_of_hearts';
+  }
+  if (s.finished) finishShift(run);
+  return run;
 }
 
 /**
@@ -158,10 +284,21 @@ export function stepBeat(state, tapRequested) {
  *
  * @param {RunState} state
  * @param {TapPolicy} tapPolicy
- * @returns {ShiftSummary}
+ * @returns {ShiftSummary} summary of the shift that was played
  */
 export function runShift(state, tapPolicy) {
-  throw notYet('runShift');
+  const run = state;
+  if (run.phase !== 'shift') throw new Error(`runShift needs phase "shift", not "${run.phase}"`);
+  const s = run.shift;
+  while (!s.finished) {
+    const nextBeat = s.beat + 1;
+    const tap =
+      typeof tapPolicy === 'function'
+        ? Boolean(tapPolicy(s, nextBeat))
+        : Boolean(tapPolicy && tapPolicy[nextBeat - 1]);
+    stepBeat(run, tap);
+  }
+  return run.history[run.history.length - 1];
 }
 
 /**
@@ -171,7 +308,7 @@ export function runShift(state, tapPolicy) {
  * @returns {ShiftSummary}
  */
 export function evaluateShift(state) {
-  throw notYet('evaluateShift');
+  return summarize(state);
 }
 
 /**
@@ -183,7 +320,7 @@ export function evaluateShift(state) {
  * @returns {{ok: true} | {ok: false, reason: string}}
  */
 export function buyDefender(state, defender, options) {
-  throw notYet('buyDefender');
+  throw new Error('buyDefender: defenders land in the next commit');
 }
 
 /**
@@ -193,7 +330,11 @@ export function buyDefender(state, defender, options) {
  * @returns {RunState}
  */
 export function startNextShift(state) {
-  throw notYet('startNextShift');
+  const run = state;
+  if (run.phase !== 'shop') throw new Error(`startNextShift needs phase "shop", not "${run.phase}"`);
+  run.shiftNumber += 1;
+  beginShift(run);
+  return run;
 }
 
 /**
@@ -204,5 +345,14 @@ export function startNextShift(state) {
  * @returns {RunState}
  */
 export function retryShift(state) {
-  throw notYet('retryShift');
+  const run = state;
+  const start = run.shiftStart;
+  run.hearts = start.hearts;
+  run.wallet = start.wallet;
+  run.score = start.score;
+  run.defenders = { ...start.defenders };
+  run.history = run.history.filter((h) => h.shiftNumber < run.shiftNumber);
+  run.result = null;
+  beginShift(run);
+  return run;
 }

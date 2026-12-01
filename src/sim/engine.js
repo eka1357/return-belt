@@ -40,16 +40,32 @@ export function createInitialState(encounter, options = {}) {
     endBeat: null,
   }));
 
-  const scheduledLoads = (encounter.loads || [])
-    .map((l, idx) => ({
+  // Legacy `loads` are bolt drops. `entries` are wave entries ({beat, type, hp})
+  // and may be bolts or raiders. Both drop at the loader cell (rules 9 and 10).
+  const scheduledLoads = [
+    ...(encounter.loads || []).map((l, idx) => ({
       id: l.id || `L${idx + 1}`,
       beat: l.beat,
       loaded: false,
-    }))
-    .sort((a, b) => a.beat - b.beat);
+    })),
+    ...(encounter.entries || []).map((e, idx) => ({
+      id: e.id || `E${idx + 1}`,
+      beat: e.beat,
+      type: e.type,
+      ...(e.type === 'raider' ? { hp: e.hp } : {}),
+      loaded: false,
+    })),
+  ].sort((a, b) => a.beat - b.beat);
 
   return {
     config,
+    // Rule 11: drops hold while a raider waits on the loader cell. The
+    // free_toggle diagnostic mode is outside the design and keeps the
+    // prototype's behaviour (no hold) unless asked.
+    holdDropsWhileRaiderWaits: options.holdDropsWhileRaiderWaits ?? mode !== 'free_toggle',
+    // Rule 12: last beat a shift may run. null = no cap (legacy encounters).
+    capBeat: options.capBeat ?? null,
+    endReason: null,
     beat: 0,
     mode,
     riveterDamage,
@@ -98,8 +114,10 @@ export function getNextLoadInfo(state) {
     if (!load.loaded) {
       return {
         id: load.id,
+        type: load.type || 'bolt',
         beat: load.beat,
-        beatsUntil: load.beat - state.beat,
+        // A held entry drops on the next free beat at the earliest.
+        beatsUntil: Math.max(1, load.beat - state.beat),
       };
     }
   }
@@ -189,10 +207,46 @@ export function stepBeat(state, tapRequested = false) {
 
   const events = [];
 
-  // 2. Load any scheduled bolt at cell 0 before movement
+  // 2. Drops at the loader cell, before movement (rules 9, 10, 11).
+  //    With the hold rule on, at most one entry drops per beat: the earliest
+  //    one that is due. While a raider waits on the loader cell nothing drops
+  //    and due entries queue up in schedule order. Without the hold rule this
+  //    is exactly the prototype: every entry scheduled for this beat drops.
+  const raiderWaiting = state.raiders.some(
+    (r) => r.status === 'alive' && r.pos === cfg.loaderCell
+  );
   for (const load of state.scheduledLoads) {
-    if (!load.loaded && load.beat === nextBeat) {
-      load.loaded = true;
+    if (load.loaded) continue;
+    if (state.holdDropsWhileRaiderWaits) {
+      if (load.beat > nextBeat) break;
+      if (raiderWaiting) {
+        events.push({ type: 'hold', beat: nextBeat, entryId: load.id, pos: cfg.loaderCell });
+        break;
+      }
+    } else if (load.beat !== nextBeat) {
+      continue;
+    }
+    load.loaded = true;
+    if (load.type === 'raider') {
+      state.raiders.push({
+        id: load.id,
+        pos: cfg.loaderCell,
+        prevPos: cfg.loaderCell,
+        hp: load.hp,
+        maxHp: load.hp,
+        status: 'alive',
+        hitsTaken: 0,
+        endBeat: null,
+        spawnedOnBeat: nextBeat,
+      });
+      events.push({
+        type: 'spawn',
+        beat: nextBeat,
+        raiderId: load.id,
+        pos: cfg.loaderCell,
+        hp: load.hp,
+      });
+    } else {
       state.bolts.push({
         id: load.id,
         pos: cfg.loaderCell,
@@ -208,6 +262,7 @@ export function stepBeat(state, tapRequested = false) {
         pos: cfg.loaderCell,
       });
     }
+    if (state.holdDropsWhileRaiderWaits) break;
   }
 
   // 3. Move all active objects one cell in the same direction
@@ -299,7 +354,46 @@ export function stepBeat(state, tapRequested = false) {
     }
   }
 
-  // 5. Log beat and check completion
+  // 5. Shift cap (rule 12). If the shift has not cleared by the cap beat,
+  //    every raider still on the belt or still scheduled counts as a breach,
+  //    bolts still on the belt are stranded and unscheduled bolts are dropped.
+  let capped = false;
+  if (state.capBeat !== null && nextBeat >= state.capBeat) {
+    const cleared =
+      state.raiders.every((r) => r.status !== 'alive') &&
+      state.scheduledLoads.every((l) => l.loaded) &&
+      state.bolts.every((b) => b.status !== 'on_belt');
+    if (!cleared) {
+      capped = true;
+      for (const r of state.raiders) {
+        if (r.status !== 'alive') continue;
+        r.status = 'breached';
+        r.endBeat = nextBeat;
+        state.counters.breaches += 1;
+        beatBreaches += 1;
+        events.push({ type: 'breach', beat: nextBeat, raiderId: r.id, pos: r.pos, atCap: true });
+      }
+      for (const load of state.scheduledLoads) {
+        if (load.loaded) continue;
+        load.expiredAtCap = true;
+        if (load.type === 'raider') {
+          state.counters.breaches += 1;
+          beatBreaches += 1;
+          events.push({ type: 'breach', beat: nextBeat, raiderId: load.id, pos: null, atCap: true });
+        }
+      }
+      for (const b of state.bolts) {
+        if (b.status !== 'on_belt') continue;
+        b.status = 'stranded';
+        b.endBeat = nextBeat;
+      }
+      if (beatBreaches > 0 && state.decisiveBeat === null) {
+        state.decisiveBeat = nextBeat;
+      }
+    }
+  }
+
+  // 6. Log beat and check completion
   state.beat = nextBeat;
   state.beatLog.push({
     beat: nextBeat,
@@ -334,8 +428,15 @@ export function stepBeat(state, tapRequested = false) {
   const allLoadsSpawned = state.scheduledLoads.every((l) => l.loaded);
   const allBoltsResolved = state.bolts.every((b) => b.status !== 'on_belt');
 
-  if ((state.stopOnBreach && state.counters.breaches > 0) || (allRaidersResolved && allLoadsSpawned && allBoltsResolved)) {
+  if (capped) {
     state.finished = true;
+    state.endReason = 'cap';
+  } else if (allRaidersResolved && allLoadsSpawned && allBoltsResolved) {
+    state.finished = true;
+    state.endReason = 'cleared';
+  } else if (state.stopOnBreach && state.counters.breaches > 0) {
+    state.finished = true;
+    state.endReason = 'breach_stop';
   }
 
   return state;
