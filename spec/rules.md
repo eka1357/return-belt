@@ -192,6 +192,16 @@ with and without `stopOnBreach`. `data/waves.json` holds a placeholder shift
 that reproduces fixture A beat for beat using only wave entries.
 [`[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`, `[regression] single-tap winners and baseline bot results are unchanged for all six encounters`, `[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat`]
 
+## Horizon port
+
+`spec/horizon/BeltSim.ts` is a TypeScript port of the committed-mode beat
+(direction, drops with the hold, movement, hits, breaches, scrap and bank, cap,
+end check) for the Horizon Studio spike. It must give the same beat log as the
+engine; a rule change here needs the same change there. `spec/horizon/fixtures.md`
+is generated from the engine (`node src/sim/fixtures-export.mjs`) and must be
+regenerated when an outcome changes.
+[`[port] BeltSim.ts matches the JS engine beat by beat on fixtures A and B under every 10-beat tap schedule` and `[port] BeltSim.ts also matches on every other encounter and on capped wave shifts with raiders boarding and held drops`, both in `test/belt-sim-port.test.mjs` (skipped where Node cannot run TypeScript); `[horizon] spec/horizon/fixtures.md is up to date with the engine (regenerate: node src/sim/fixtures-export.mjs)` in `test/fixtures-export.test.mjs`]
+
 ## Config
 
 All values live in `DEFAULT_CONFIG` (`src/sim/config.js`) and can be overridden
