@@ -26,7 +26,9 @@ import {
 } from './svg-art.js';
 
 const SLIDE_FRACTION = 0.4; // Items ease between cells over the first 40% of each beat.
-const SHIFT_END_DELAY_MS = 640;
+const SHIFT_END_DELAY_SEC = 0.64;
+const STAR_REVEAL_START_SEC = 0.24;
+const STAR_REVEAL_STEP_SEC = 0.28;
 
 // DOM refs
 const phoneShell = document.getElementById('phoneShell');
@@ -38,6 +40,9 @@ const screenRunEnd = document.getElementById('screenRunEnd');
 const overlayError = document.getElementById('overlayError');
 
 const playBtn = document.getElementById('playBtn');
+const titleSoundBtn = document.getElementById('titleSoundBtn');
+const titleSoundIcon = document.getElementById('titleSoundIcon');
+const titleSoundText = document.getElementById('titleSoundText');
 const titleChevrons = document.getElementById('titleChevrons');
 
 // Gameplay HUD & controls
@@ -116,14 +121,41 @@ const uiState = {
   armedTap: false,
   shift1HintDismissed: false,
   placingRiveter: false,
-  lockedFlashUntilMs: 0,
+  lockedFlashUntilSec: 0,
   crackedHeartIndex: -1,
-  lastTickMs: 0,
-  nextBeatDueMs: 0,
-  slideStartMs: 0,
-  shiftEndTimerId: null,
+  clockAnchorSec: 0,
+  beatGridIndex: 0,
+  prevBeatAudioSec: 0,
+  nextBeatAudioSec: 0,
+  slideStartAudioSec: 0,
+  pendingShiftEndAtSec: null,
+  starRevealQueue: [],
+  startingRun: false,
   rafId: null,
 };
+
+function soundIconMarkup(muted) {
+  if (muted) {
+    return `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M 4,9 L 8.5,9 L 13.5,4.8 L 13.5,19.2 L 8.5,15 L 4,15 Z" fill="${PALETTE.boneMuted}" stroke="${PALETTE.ink}" stroke-width="2.2" stroke-linejoin="round" />
+      <path d="M 16.5,9 L 21.5,15 M 21.5,9 L 16.5,15" stroke="${PALETTE.boneMuted}" stroke-width="2.6" stroke-linecap="round" />
+    </svg>`;
+  }
+  return `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M 4,9 L 8.5,9 L 13.5,4.8 L 13.5,19.2 L 8.5,15 L 4,15 Z" fill="${PALETTE.teal}" stroke="${PALETTE.ink}" stroke-width="2.2" stroke-linejoin="round" />
+    <path d="M 16.5,9.2 C 18.2,10.8 18.2,13.2 16.5,14.8" fill="none" stroke="${PALETTE.tealHi}" stroke-width="2.4" stroke-linecap="round" />
+    <path d="M 19.2,6.6 C 22,9.6 22,14.4 19.2,17.4" fill="none" stroke="${PALETTE.teal}" stroke-width="2.4" stroke-linecap="round" />
+  </svg>`;
+}
+
+function renderSoundToggle() {
+  if (!titleSoundBtn) return;
+  const muted = gameAudio.isMuted();
+  titleSoundBtn.classList.toggle('is-muted', muted);
+  titleSoundBtn.setAttribute('aria-pressed', muted ? 'false' : 'true');
+  titleSoundIcon.innerHTML = soundIconMarkup(muted);
+  titleSoundText.textContent = muted ? 'SOUND OFF' : 'SOUND ON';
+}
 
 function readUrlOptions() {
   const params = new URLSearchParams(window.location.search);
@@ -142,11 +174,9 @@ function readUrlOptions() {
   };
 }
 
-function clearShiftEndTimer() {
-  if (uiState.shiftEndTimerId !== null) {
-    clearTimeout(uiState.shiftEndTimerId);
-    uiState.shiftEndTimerId = null;
-  }
+function clearScheduledUi() {
+  uiState.pendingShiftEndAtSec = null;
+  uiState.starRevealQueue = [];
 }
 
 function setScreen(name) {
@@ -186,21 +216,24 @@ function buildConfigForWaves(waves, urlOpts) {
   return overrides;
 }
 
-function startNewRun() {
-  clearShiftEndTimer();
+function startNewRun({ anchorSec = null, freshStart = false } = {}) {
+  clearScheduledUi();
   const urlOpts = readUrlOptions();
   const config = buildConfigForWaves(uiState.waves, urlOpts);
   uiState.run = createRun(config, uiState.waves, urlOpts.seed);
   uiState.beatMs = uiState.run.config.beatMs;
   uiState.shift1HintDismissed = false;
   uiState.placingRiveter = false;
-  beginShiftPresentation();
+  beginShiftPresentation({ anchorSec, alignFirstBeatToAnchor: freshStart });
 }
 
-function beginShiftPresentation() {
-  clearShiftEndTimer();
+function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = false } = {}) {
+  clearScheduledUi();
   const run = uiState.run;
   const s = run.shift;
+
+  // Unmute bass from shift 3 and lead from shift 5, staying in phase with groove.
+  gameAudio.setShiftMusicLayer(run.shiftNumber);
 
   stageRenderer.configureDefenders({
     riveterCells: s.config.riveterCells,
@@ -212,17 +245,29 @@ function beginShiftPresentation() {
   uiState.prevSnapshot = cloneSnapshot(s);
   uiState.currSnapshot = cloneSnapshot(s);
   uiState.armedTap = false;
-  uiState.lockedFlashUntilMs = 0;
+  uiState.lockedFlashUntilSec = 0;
   uiState.crackedHeartIndex = -1;
 
-  const now = performance.now();
-  uiState.lastTickMs = now;
-  uiState.nextBeatDueMs = now + uiState.beatMs;
-  uiState.slideStartMs = now - uiState.beatMs;
+  // Lock the 1,200 ms belt beat strictly onto AudioContext.currentTime so the belt never drifts
+  // off the 100 BPM music loop (one belt beat every two music beats, starting on beat 0).
+  const beatSec = uiState.beatMs / 1000;
+  const nowSec = gameAudio.getClockSec();
+  const resolvedAnchor = anchorSec !== null ? anchorSec : (gameAudio.getMusicAnchorSec() ?? nowSec);
+  uiState.clockAnchorSec = resolvedAnchor;
+
+  if (alignFirstBeatToAnchor) {
+    uiState.beatGridIndex = 0;
+  } else {
+    const nextIndex = Math.ceil((nowSec - resolvedAnchor - 0.005) / beatSec);
+    uiState.beatGridIndex = Math.max(0, nextIndex);
+  }
+  uiState.nextBeatAudioSec = uiState.clockAnchorSec + uiState.beatGridIndex * beatSec;
+  uiState.prevBeatAudioSec = uiState.nextBeatAudioSec - beatSec;
+  uiState.slideStartAudioSec = nowSec - beatSec;
 
   setScreen('gameplay');
   updateGameplayHud();
-  updateLeverUi(now);
+  updateLeverUi(nowSec);
 }
 
 function updateGameplayHud({ crackHeartIndex = -1, popWallet = false } = {}) {
@@ -274,7 +319,7 @@ function shouldShowShift1Hint() {
   return run.shift.raiders.some((r) => r.status === 'alive' && r.pos > mainRiveter);
 }
 
-function updateLeverUi(nowMs) {
+function updateLeverUi(nowSec) {
   const run = uiState.run;
   if (!run) return;
   const s = run.shift;
@@ -301,7 +346,7 @@ function updateLeverUi(nowMs) {
   }
 
   const tapAcceptedNow = s.phase === 'ready' && !s.finished && run.phase === 'shift';
-  const lockedFlash = nowMs < uiState.lockedFlashUntilMs;
+  const lockedFlash = nowSec < uiState.lockedFlashUntilSec;
 
   if (animIsRev1) {
     segs.rev1.classList.add('active-rev');
@@ -389,12 +434,13 @@ function updateLeverUi(nowMs) {
   }
 }
 
-function advanceBeat(nowMs) {
+function advanceBeat(nowMs, beatAudioSec) {
   const run = uiState.run;
   if (!run || run.phase !== 'shift' || run.shift.finished) return;
 
   const heartsBefore = run.hearts;
   const walletBefore = run.wallet;
+  const chuteNetBefore = run.shift.chuteNetBanks || 0;
   uiState.prevSnapshot = cloneSnapshot(run.shift);
 
   const tap = uiState.armedTap;
@@ -404,14 +450,14 @@ function advanceBeat(nowMs) {
 
   const s = run.shift;
   uiState.currSnapshot = cloneSnapshot(s);
-  uiState.slideStartMs = nowMs;
+  uiState.slideStartAudioSec = beatAudioSec;
 
   const lastLog = s.beatLog[s.beatLog.length - 1];
   const events = lastLog?.events || [];
 
   stageRenderer.triggerEvents(events, nowMs);
 
-  // Audio hooks (silent until assets/audio/ lands)
+  // Audio cues (exact kit gains in src/app/game/audio.js; beat hook intentionally silent)
   gameAudio.playBeat(s.direction);
   for (const ev of events) {
     if (ev.type === 'hit') gameAudio.playHit(ev.killed);
@@ -419,23 +465,18 @@ function advanceBeat(nowMs) {
     else if (ev.type === 'scrap') gameAudio.playScrap();
     else if (ev.type === 'breach') gameAudio.playBreach();
   }
+  if ((s.chuteNetBanks || 0) > chuteNetBefore) {
+    gameAudio.playBank();
+  }
 
   const lostHeart = run.hearts < heartsBefore;
   const crackedIdx = lostHeart ? run.hearts : -1;
   const gainedBolt = run.wallet > walletBefore;
   updateGameplayHud({ crackHeartIndex: crackedIdx, popWallet: gainedBolt });
-  updateLeverUi(nowMs);
+  updateLeverUi(beatAudioSec);
 
   if (run.phase !== 'shift') {
-    clearShiftEndTimer();
-    uiState.shiftEndTimerId = setTimeout(() => {
-      uiState.shiftEndTimerId = null;
-      if (run.result === 'out_of_hearts') {
-        showRunEndScreen();
-      } else {
-        showShiftEndModal();
-      }
-    }, SHIFT_END_DELAY_MS);
+    uiState.pendingShiftEndAtSec = beatAudioSec + SHIFT_END_DELAY_SEC;
   }
 }
 
@@ -445,7 +486,7 @@ function handleReverseTap(e) {
   const run = uiState.run;
   if (!run || uiState.screen !== 'gameplay' || run.phase !== 'shift' || run.shift.finished) return;
 
-  const now = performance.now();
+  const nowSec = gameAudio.getClockSec();
   const s = run.shift;
 
   if (s.phase === 'ready') {
@@ -455,22 +496,23 @@ function handleReverseTap(e) {
         uiState.shift1HintDismissed = true;
       }
       gameAudio.playLatch();
-      updateLeverUi(now);
+      updateLeverUi(nowSec);
     }
     return;
   }
 
   // Locked tap: shake and display "LOCKED" — never queued!
-  uiState.lockedFlashUntilMs = now + 460;
+  uiState.lockedFlashUntilSec = nowSec + 0.46;
   gameAudio.playLocked();
   reverseLeverBtn.classList.remove('shake');
   void reverseLeverBtn.offsetWidth;
   reverseLeverBtn.classList.add('shake');
-  updateLeverUi(now);
+  updateLeverUi(nowSec);
 }
 
 // ==================== SHIFT END MODAL (matches 03-shift-end.png) ====================
 function showShiftEndModal() {
+  clearScheduledUi();
   const run = uiState.run;
   const summary = evaluateShift(run);
   const shiftWave = run.waves.shifts[summary.shiftNumber - 1];
@@ -483,27 +525,41 @@ function showShiftEndModal() {
   shiftEndBanner.classList.remove('banner-ember');
 
   const reqs = [
-    { label: 'No breach', earned: starRes.stars >= 1, center: false },
+    { label: 'No breach', earned: starRes.stars >= 1, center: false, size: 66 },
     {
       label: starRes.twoStarBolts !== null ? `Bank ${starRes.twoStarBolts}` : 'No par',
       earned: starRes.stars >= 2,
       center: true,
+      size: 76,
     },
     {
       label: starRes.threeStarBolts !== null ? `Bank ${starRes.threeStarBolts} (par)` : 'No par',
       earned: starRes.stars >= 3,
       center: false,
+      size: 66,
     },
   ];
 
+  // Render star slots unlit first, then reveal each earned star sequentially with one-star.wav
   shiftEndStars.innerHTML = reqs
     .map(
-      (r) => `<div class="star-col${r.center ? ' center' : ''}">
-        ${starSvgMarkup(r.earned, r.center ? 76 : 66)}
-        <span class="star-req${r.earned ? '' : ' muted'}">${r.label}</span>
+      (r, idx) => `<div class="star-col${r.center ? ' center' : ''}" data-star-col="${idx}">
+        <span class="star-slot" data-star-slot="${idx}">${starSvgMarkup(false, r.size)}</span>
+        <span class="star-req muted" data-star-req="${idx}">${r.label}</span>
       </div>`
     )
     .join('');
+
+  const nowSec = gameAudio.getClockSec();
+  uiState.starRevealQueue = [];
+  for (let i = 0; i < reqs.length; i++) {
+    if (!reqs[i].earned) continue;
+    uiState.starRevealQueue.push({
+      index: i,
+      size: reqs[i].size,
+      atSec: nowSec + STAR_REVEAL_START_SEC + uiState.starRevealQueue.length * STAR_REVEAL_STEP_SEC,
+    });
+  }
 
   shiftEndStarsSummary.textContent = `${starRes.stars} OF 3 STARS`;
 
@@ -950,37 +1006,74 @@ function showRunEndScreen() {
 }
 
 // ==================== MAIN ANIMATION LOOP ====================
+function revealStarAt(item) {
+  const slot = shiftEndStars.querySelector(`[data-star-slot="${item.index}"]`);
+  const req = shiftEndStars.querySelector(`[data-star-req="${item.index}"]`);
+  if (slot) {
+    slot.innerHTML = starSvgMarkup(true, item.size);
+    slot.classList.remove('is-pop');
+    void slot.offsetWidth;
+    slot.classList.add('is-pop');
+  }
+  if (req) {
+    req.classList.remove('muted');
+  }
+  gameAudio.playStar();
+}
+
 function animationLoop(nowMs) {
+  const nowSec = gameAudio.getClockSec();
+
   // Subtle title belt chevron drift
   if (uiState.screen === 'title' && titleChevrons) {
     const dx = -((nowMs * 0.032) % 52);
     titleChevrons.setAttribute('transform', `translate(${dx.toFixed(1)}, 0)`);
   }
 
-  // Live gameplay beat clock & 40%-beat entity interpolation
+  // Live gameplay audio-clock beat driver & 40%-beat entity interpolation
   if (uiState.screen === 'gameplay' && uiState.run) {
     const run = uiState.run;
     const s = run.shift;
+    const beatSec = uiState.beatMs / 1000;
 
     if (run.phase === 'shift' && !s.finished) {
-      if (nowMs >= uiState.nextBeatDueMs) {
-        advanceBeat(nowMs);
-        uiState.lastTickMs = nowMs;
-        uiState.nextBeatDueMs = nowMs + uiState.beatMs;
+      if (nowSec >= uiState.nextBeatAudioSec) {
+        const beatAudioSec = uiState.nextBeatAudioSec;
+        advanceBeat(nowMs, beatAudioSec);
+
+        // Advance onto exact music-grid instant (anchor + index * beatSec) so zero drift accumulates.
+        uiState.prevBeatAudioSec = beatAudioSec;
+        uiState.beatGridIndex += 1;
+        uiState.nextBeatAudioSec = uiState.clockAnchorSec + uiState.beatGridIndex * beatSec;
+
+        // If the tab was backgrounded across multiple beats, snap back onto the next future music beat.
+        if (nowSec >= uiState.nextBeatAudioSec) {
+          uiState.beatGridIndex = Math.ceil((nowSec - uiState.clockAnchorSec + 0.001) / beatSec);
+          uiState.nextBeatAudioSec = uiState.clockAnchorSec + uiState.beatGridIndex * beatSec;
+          uiState.prevBeatAudioSec = uiState.nextBeatAudioSec - beatSec;
+        }
       }
-      const elapsed = Math.max(0, nowMs - uiState.lastTickMs);
-      const pct = Math.min(100, (elapsed / uiState.beatMs) * 100);
+      const elapsedSec = Math.max(0, nowSec - uiState.prevBeatAudioSec);
+      const pct = Math.min(100, (elapsedSec / beatSec) * 100);
       nextBeatFill.style.width = `${pct.toFixed(1)}%`;
     } else {
       nextBeatFill.style.width = '100%';
+      if (uiState.pendingShiftEndAtSec !== null && nowSec >= uiState.pendingShiftEndAtSec) {
+        uiState.pendingShiftEndAtSec = null;
+        if (run.result === 'out_of_hearts') {
+          showRunEndScreen();
+        } else {
+          showShiftEndModal();
+        }
+      }
     }
 
-    const slideMs = Math.max(120, uiState.beatMs * SLIDE_FRACTION);
-    const slideT = Math.min(1, Math.max(0, (nowMs - uiState.slideStartMs) / slideMs));
+    const slideSec = Math.max(0.12, beatSec * SLIDE_FRACTION);
+    const slideT = Math.min(1, Math.max(0, (nowSec - uiState.slideStartAudioSec) / slideSec));
 
-    if (uiState.lockedFlashUntilMs > 0 && nowMs >= uiState.lockedFlashUntilMs) {
-      uiState.lockedFlashUntilMs = 0;
-      updateLeverUi(nowMs);
+    if (uiState.lockedFlashUntilSec > 0 && nowSec >= uiState.lockedFlashUntilSec) {
+      uiState.lockedFlashUntilSec = 0;
+      updateLeverUi(nowSec);
     }
 
     stageRenderer.render({
@@ -995,14 +1088,35 @@ function animationLoop(nowMs) {
     });
   }
 
+  // Sequential star reveals on Shift End modal (driven by audio clock, one-star.wav per reveal)
+  if (uiState.screen === 'shift-end' && uiState.starRevealQueue.length > 0) {
+    while (uiState.starRevealQueue.length > 0 && nowSec >= uiState.starRevealQueue[0].atSec) {
+      const nextStar = uiState.starRevealQueue.shift();
+      revealStarAt(nextStar);
+    }
+  }
+
   uiState.rafId = requestAnimationFrame(animationLoop);
 }
 
 // ==================== EVENT BINDINGS ====================
-playBtn.addEventListener('click', () => {
+if (titleSoundBtn) {
+  titleSoundBtn.addEventListener('click', () => {
+    gameAudio.setMuted(!gameAudio.isMuted());
+    renderSoundToggle();
+  });
+}
+
+playBtn.addEventListener('click', async () => {
+  if (!uiState.waves || uiState.startingRun) return;
+  uiState.startingRun = true;
   gameAudio.unlock();
-  if (!uiState.waves) return;
-  startNewRun();
+  try {
+    const musicInfo = await gameAudio.ensureMusicStarted(1);
+    startNewRun(musicInfo);
+  } finally {
+    uiState.startingRun = false;
+  }
 });
 
 reverseLeverBtn.addEventListener('pointerdown', handleReverseTap);
@@ -1016,6 +1130,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 shiftEndContinueBtn.addEventListener('click', () => {
+  clearScheduledUi();
   gameAudio.unlock();
   const run = uiState.run;
   if (!run) return;
@@ -1027,6 +1142,7 @@ shiftEndContinueBtn.addEventListener('click', () => {
 });
 
 shiftEndRetryBtn.addEventListener('click', () => {
+  clearScheduledUi();
   gameAudio.unlock();
   if (!uiState.run) return;
   retryShift(uiState.run);
@@ -1034,6 +1150,7 @@ shiftEndRetryBtn.addEventListener('click', () => {
 });
 
 shopStartShiftBtn.addEventListener('click', () => {
+  clearScheduledUi();
   gameAudio.unlock();
   if (!uiState.run || uiState.run.phase !== 'shop') return;
   startNextShift(uiState.run);
@@ -1041,22 +1158,33 @@ shopStartShiftBtn.addEventListener('click', () => {
 });
 
 runEndRetryBtn.addEventListener('click', () => {
+  clearScheduledUi();
   gameAudio.unlock();
   if (!uiState.run) return;
   retryShift(uiState.run);
   beginShiftPresentation();
 });
 
-runEndNewRunBtn.addEventListener('click', () => {
+runEndNewRunBtn.addEventListener('click', async () => {
+  if (!uiState.waves || uiState.startingRun) return;
+  clearScheduledUi();
+  uiState.startingRun = true;
   gameAudio.unlock();
-  if (!uiState.waves) return;
-  startNewRun();
+  try {
+    const musicInfo = await gameAudio.ensureMusicStarted(1);
+    startNewRun(musicInfo);
+  } finally {
+    uiState.startingRun = false;
+  }
 });
 
 errorReloadBtn.addEventListener('click', () => window.location.reload());
 
 // ==================== BOOT ====================
 async function boot() {
+  renderSoundToggle();
+  gameAudio.preloadRaw();
+
   const urlOpts = readUrlOptions();
   try {
     const res = await fetch(urlOpts.wavesUrl, { cache: 'no-store' });
