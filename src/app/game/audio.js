@@ -36,6 +36,8 @@ export const SFX_CUES = Object.freeze({
   latch: { file: 'latch-click.wav', gain: 0.135 },
   locked: { file: 'locked-buzz.wav', gain: 0.123 },
   hit: { file: 'riveter-slam.wav', gain: 0.141 },
+  doubleHit: { file: 'double-hit.wav', gain: 0.141 },
+  tripleHit: { file: 'triple-hit.wav', gain: 0.141 },
   kill: { file: 'raider-kill.wav', gain: 0.124 },
   bank: { file: 'bank-chime.wav', gain: 0.119 },
   scrap: { file: 'scrap-thud.wav', gain: 0.141 },
@@ -386,6 +388,14 @@ class GameAudio {
       // Slight follow-through so the riveter impact and raider kill scatter both read cleanly.
       this.playCue('kill', 0.045);
     }
+  }
+
+  playDoubleHit() {
+    this.playCue('doubleHit', 0.055);
+  }
+
+  playTripleHit() {
+    this.playCue('tripleHit', 0.055);
   }
 
   playBank() {

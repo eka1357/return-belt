@@ -93,6 +93,17 @@ export class GameStageRenderer {
     }
   }
 
+  triggerPraise(text, pos, nowMs = performance.now(), durationMs = 1200) {
+    this.fxList = this.fxList.filter((fx) => fx.type !== 'praise');
+    this.fxList.push({
+      type: 'praise',
+      text,
+      pos,
+      startMs: nowMs,
+      durationMs: Math.max(850, durationMs),
+    });
+  }
+
   buildScene() {
     this.svg.innerHTML = '';
     this.riveterPistons = new Map();
@@ -1209,6 +1220,61 @@ export class GameStageRenderer {
           g
         );
         t.textContent = 'BREACH!';
+      } else if (fx.type === 'praise') {
+        // Bone text on a Brass plate over the press that landed the 2nd/3rd hit, with short scale-up pop.
+        const elapsed = Math.max(0, nowMs - fx.startMs);
+        const popMs = Math.min(180, fx.durationMs * 0.2);
+        let scale = 1;
+        if (elapsed < popMs) {
+          const q = elapsed / popMs;
+          scale =
+            q < 0.62
+              ? 0.58 + (1.14 - 0.58) * easeOutCubic(q / 0.62)
+              : 1.14 - 0.14 * easeOutCubic((q - 0.62) / 0.38);
+        }
+        const alpha = p > 0.82 ? clamp(1 - (p - 0.82) / 0.18, 0, 1) : 1;
+        const cx = clamp(CELL_XS[fx.pos] ?? CELL_XS[3], 98, 268);
+        const baseY = fx.pos === 3 ? 66 : 86;
+        const py = baseY - easeOutCubic(p) * 8;
+
+        const g = svgEl(
+          'g',
+          {
+            'data-fx': 'praise',
+            'data-praise-text': fx.text,
+            'data-praise-cell': String(fx.pos),
+            transform: `translate(${cx.toFixed(1)}, ${py.toFixed(1)}) scale(${scale.toFixed(3)})`,
+            opacity: alpha.toFixed(2),
+          },
+          this.fxLayer
+        );
+        svgEl('rect', { x: -90, y: -17, width: 180, height: 42, rx: 12, fill: PALETTE.ink }, g);
+        svgEl(
+          'rect',
+          { x: -90, y: -21, width: 180, height: 42, rx: 12, fill: PALETTE.brass, stroke: PALETTE.ink, 'stroke-width': 3.6 },
+          g
+        );
+        svgEl('rect', { x: -84, y: -17, width: 168, height: 9, rx: 4.5, fill: PALETTE.brassHi, opacity: 0.65 }, g);
+        svgEl('rect', { x: -84, y: 13, width: 168, height: 4, rx: 2, fill: PALETTE.brassLo, opacity: 0.7 }, g);
+        svgEl('circle', { cx: -80, cy: 0, r: 2.5, fill: PALETTE.ink }, g);
+        svgEl('circle', { cx: 80, cy: 0, r: 2.5, fill: PALETTE.ink }, g);
+        const t = svgEl(
+          'text',
+          {
+            x: 0,
+            y: 7.5,
+            'text-anchor': 'middle',
+            fill: PALETTE.bone,
+            stroke: PALETTE.ink,
+            'stroke-width': 4,
+            'paint-order': 'stroke',
+            'font-size': 21.5,
+            'font-weight': 900,
+            'letter-spacing': 0.5,
+          },
+          g
+        );
+        t.textContent = fx.text;
       }
     }
   }
