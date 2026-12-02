@@ -1,6 +1,7 @@
 // The five real shifts in data/waves.json, checked against the design targets
 // with Codex's solver (tools/solver.mjs, used read-only). `node tools/report.mjs`
-// prints the same numbers as a table.
+// prints the same numbers as a table. The solver checks take about 25 s, so they
+// run only under `npm run test:full` (RB_FULL=1); `npm test` keeps the quick ones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,6 +16,7 @@ const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8
 const WAVE_SETS = ['data/waves.json', 'data/waves-b.json'].filter((rel) => fs.existsSync(path.join(ROOT, rel)));
 const hpsOf = (shift) => shift.entries.filter((e) => e.type === 'raider').map((e) => e.hp);
 const scoreOf = (s) => [s.breaches, s.banks, s.taps];
+const fullOnly = process.env.RB_FULL === '1' ? false : 'solver checks: only under npm run test:full (RB_FULL=1)';
 
 // One analysis per shift, shared by the tests below.
 const analyses = new Map();
@@ -41,7 +43,7 @@ for (const rel of WAVE_SETS) {
     });
   });
 
-  test(`[data] ${rel}: parBolts is the solver's par; par has no breach; no bot reaches par on shifts 2 to 5, where par needs a tap; "after riveter" reaches par on shift 1`, () => {
+  test(`[data] ${rel}: parBolts is the solver's par; par has no breach; no bot reaches par on shifts 2 to 5, where par needs a tap; "after riveter" reaches par on shift 1`, { skip: fullOnly }, () => {
     const waves = readJson(rel);
     waves.shifts.forEach((shift, i) => {
       const n = i + 1;
@@ -83,7 +85,7 @@ function profileOf(rel, index) {
 }
 const profileView = (p) => ({ none: scoreOf(p.none), net: scoreOf(p.net), cells: Object.fromEntries(cells.map((c) => [c, scoreOf(p.cells[c])])) });
 
-test('[data] the second riveter and the chute net each change par on some shift, and no riveter cell is best on every shift', () => {
+test('[data] the second riveter and the chute net each change par on some shift, and no riveter cell is best on every shift', { skip: fullOnly }, () => {
   const shifts = readJson('data/waves.json').shifts;
   const results = shifts.map((_, i) => profileOf('data/waves.json', i));
   assert.ok(results.some((r) => compare(r.net, r.none) !== 0), 'the chute net changes par somewhere');
@@ -95,7 +97,7 @@ test('[data] the second riveter and the chute net each change par on some shift,
   for (const shift of shifts) assert.deepEqual(scoreOf(solve(shift, { doorPlates: 1 })), scoreOf(solve(shift)));
 });
 
-test('[data] each shift in data/waves-b.json is a second variant of the same shift in data/waves.json: same raiders and bolts, different beats, the same par with no defender, with the chute net and with the second riveter on each cell', { skip: !WAVE_SETS.includes('data/waves-b.json') }, () => {
+test('[data] each shift in data/waves-b.json is a second variant of the same shift in data/waves.json: same raiders and bolts, different beats, the same par with no defender, with the chute net and with the second riveter on each cell', { skip: fullOnly || !WAVE_SETS.includes('data/waves-b.json') }, () => {
   const a = readJson('data/waves.json').shifts;
   const b = readJson('data/waves-b.json').shifts;
   assert.equal(b.length, a.length);
