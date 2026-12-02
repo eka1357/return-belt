@@ -57,7 +57,7 @@ export function createInitialState(encounter, options = {}) {
     })),
   ].sort((a, b) => a.beat - b.beat);
 
-  return {
+  const state = {
     config,
     // Rule 11: drops hold while a raider waits on the loader cell. The
     // free_toggle diagnostic mode is outside the design and keeps the
@@ -93,6 +93,46 @@ export function createInitialState(encounter, options = {}) {
     finished: false,
     decisiveBeat: null,
   };
+  updateDropProjection(state);
+  return state;
+}
+
+// ---------- countdown projection (R10, R12) ----------
+// The countdown is what the engine itself would do: run a copy of the state
+// forward with no new taps (a pulse already running plays out as committed)
+// until the next entry drops or the shift reaches its cap. `nextDrop` is that
+// result; `nextDropIfTapped` is the same with a tap on the next beat (an armed
+// reverse). Both are recomputed after every beat and carried on snapshots, so
+// the live state and a snapshot always give the same countdown. A breach that
+// would stop the shift (stopOnBreach) does not end the projection, and legacy
+// shifts with no cap stop after PROJECTION_LIMIT beats.
+const PROJECTION_LIMIT = 1000;
+
+function projectDrop(state, tapFirstBeat) {
+  if (state.finished) return null;
+  const target = state.scheduledLoads.find((l) => !l.loaded && !l.expiredAtCap);
+  if (!target) return null;
+  const copy = structuredClone({ ...state, beatLog: [], nextDrop: null, nextDropIfTapped: null });
+  copy.projecting = true;
+  copy.stopOnBreach = false;
+  const entry = copy.scheduledLoads.find((l) => l.id === target.id);
+  let tap = tapFirstBeat;
+  for (let i = 0; i < PROJECTION_LIMIT && !copy.finished; i++) {
+    stepBeat(copy, tap);
+    tap = false;
+    if (entry.loaded) {
+      return { id: target.id, type: target.type || 'bolt', beat: target.beat, dropBeat: copy.beat };
+    }
+  }
+  return null;
+}
+
+function updateDropProjection(state) {
+  if (state.projecting) return;
+  state.nextDrop = projectDrop(state, false);
+  // A tap is only taken when the belt is ready (or always, in free_toggle).
+  const tapTaken = state.mode === 'free_toggle' || state.phase === 'ready';
+  state.nextDropIfTapped = tapTaken ? projectDrop(state, true) : state.nextDrop;
 }
 
 export function cloneSnapshot(state) {
@@ -107,38 +147,21 @@ export function cloneSnapshot(state) {
     counters: { ...state.counters },
     finished: state.finished,
     capBeat: state.capBeat ?? null,
-    // What getNextLoadInfo needs to work on a snapshot as on the live state.
-    mode: state.mode,
-    holdDropsWhileRaiderWaits: state.holdDropsWhileRaiderWaits,
-    loaderCell: state.config?.loaderCell ?? state.loaderCell ?? 0,
+    // The engine's countdown projection, so a snapshot shows the same countdown.
+    nextDrop: state.nextDrop ? { ...state.nextDrop } : null,
+    nextDropIfTapped: state.nextDropIfTapped ? { ...state.nextDropIfTapped } : null,
   };
 }
 
-// The next entry the countdown should show, or null (R10, R11, R12).
-// `beatsUntil` is the earliest beat on which some tap sequence can actually drop
-// it: entries drop in schedule order, and while a raider waits on the loader
-// cell nothing drops (R11). Taps only ever add backward beats, which keep the
-// raider on the cell, so the earliest release is with no further taps: the
-// raider leaves on the next forward beat and the entry drops the beat after.
-// A finished shift shows nothing, and so does an entry that expired at the cap
-// or cannot drop by the cap beat.
-export function getNextLoadInfo(state) {
+// The next entry the countdown should show, or null (R10, R12): the beat on
+// which the engine, run forward with no new taps, drops it. With
+// `{ armedTap: true }`, the same with a tap on the next beat. Works the same on
+// the live state and on a snapshot.
+export function getNextLoadInfo(state, { armedTap = false } = {}) {
   if (state.finished) return null;
-  const load = state.scheduledLoads.find((l) => !l.loaded && !l.expiredAtCap);
-  if (!load) return null;
-  let earliest = Math.max(state.beat + 1, load.beat);
-  const holdOn = state.holdDropsWhileRaiderWaits ?? state.mode !== 'free_toggle';
-  const loaderCell = state.config?.loaderCell ?? state.loaderCell ?? 0;
-  const raiderWaiting = state.raiders.some((r) => r.status === 'alive' && r.pos === loaderCell);
-  if (holdOn && raiderWaiting) {
-    // Beats from now to the next forward beat when nobody taps.
-    const forwardIn =
-      state.mode !== 'free_toggle' && state.phase === 'reversing' ? state.phaseBeatsLeft + 1 : 1;
-    earliest = Math.max(earliest, state.beat + forwardIn + 1);
-  }
-  const capBeat = state.capBeat ?? null;
-  if (capBeat !== null && earliest > capBeat) return null;
-  return { id: load.id, type: load.type || 'bolt', beat: load.beat, beatsUntil: earliest - state.beat };
+  const p = armedTap ? state.nextDropIfTapped : state.nextDrop;
+  if (!p) return null;
+  return { id: p.id, type: p.type, beat: p.beat, beatsUntil: p.dropBeat - state.beat };
 }
 
 export function stepBeat(state, tapRequested = false) {
@@ -456,6 +479,7 @@ export function stepBeat(state, tapRequested = false) {
     state.endReason = 'breach_stop';
   }
 
+  updateDropProjection(state);
   return state;
 }
 

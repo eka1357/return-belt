@@ -611,57 +611,93 @@ test('[R10] the countdown does not advertise a drop the waiting raider makes imp
   assert.deepEqual([run.shift.endReason, run.shift.scheduledLoads[1].expiredAtCap], ['cap', true]);
 });
 
-test('[R10] the countdown promises exactly the earliest beat some tap sequence can drop the entry, or null if none can', () => {
-  const waves = [
-    { entries: [{ beat: 1, type: 'raider', hp: 2 }, ...bolts(2)], capBeat: 6 },
-    { entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 3, type: 'raider', hp: 3 }, ...bolts(4)], capBeat: 8 },
-    { entries: [...bolts(1), { beat: 2, type: 'raider', hp: 2 }, ...bolts(3)], capBeat: 7 },
-    { entries: [{ beat: 2, type: 'raider', hp: 4 }, ...bolts(3), { beat: 4, type: 'raider', hp: 2 }], capBeat: 8 },
-  ];
-  let checks = 0;
-  for (const { entries, capBeat } of waves) {
-    const n = capBeat;
-    // Drop beat of every entry under every tap sequence, and the state after each prefix.
-    const runs = [];
-    for (let mask = 0; mask < 1 << n; mask++) {
-      const s = createInitialState({ entries }, { capBeat });
-      const promised = [];
-      const look = () => ({
-        live: getNextLoadInfo(s),
-        snap: getNextLoadInfo(cloneSnapshot(s)),
-        beat: s.beat,
-        nextId: s.scheduledLoads.find((l) => !l.loaded && !l.expiredAtCap)?.id ?? null,
-      });
-      for (let b = 0; b < n && !s.finished; b++) {
-        promised.push(look());
-        stepBeat(s, Boolean((mask >> b) & 1));
-      }
-      promised.push(look());
-      const dropBeat = {};
-      for (const r of s.raiders) dropBeat[r.id] = r.spawnedOnBeat;
-      for (const b of s.bolts) dropBeat[b.id] = b.loadedOnBeat;
-      runs.push({ mask, promised, dropBeat });
-    }
-    for (const { mask, promised } of runs) {
-      promised.forEach((p, k) => {
-        assert.deepEqual(p.snap, p.live, 'snapshot and live state agree');
-        // All sequences sharing this prefix of k taps.
-        const prefix = mask & ((1 << k) - 1);
-        const same = runs.filter((r) => (r.mask & ((1 << k) - 1)) === prefix && r.promised.length > k);
-        if (p.live === null) {
-          // Nothing advertised: nothing is left, or no sequence drops the next entry.
-          if (p.nextId) {
-            for (const r of same) assert.equal(r.dropBeat[p.nextId], undefined, `mask ${mask} after beat ${p.beat}: ${p.nextId} hidden but drops`);
-          }
-        } else {
-          assert.equal(p.live.id, p.nextId);
-          const want = p.beat + p.live.beatsUntil;
-          const earliest = Math.min(...same.map((r) => r.dropBeat[p.live.id] ?? Infinity));
-          assert.equal(earliest, want, `mask ${mask} after beat ${p.beat}: ${p.live.id} promised on ${want}`);
+// ---------- fixes from the third PR #4 review ----------
+
+test('[R10] the countdown accounts for a running pulse that carries a raider back onto the loader', () => {
+  // Codex's reproduction: raider on beat 1, bolt on beat 5, cap 5, tap on beat 3.
+  const waves = wavesOf(shiftOf([{ beat: 1, type: 'raider', hp: 2 }, ...bolts(5)]));
+  const play = (taps) => {
+    const run = api.createRun({ shiftCount: 1, capExtraBeats: 0 }, waves, 1);
+    for (const tap of taps) if (!run.shift.finished) api.stepBeat(run, tap);
+    return run;
+  };
+  const run = play([false, false, true]);
+  const r = run.shift.raiders[0];
+  assert.deepEqual([r.pos, run.shift.phase, run.shift.phaseBeatsLeft], [1, 'reversing', 1]);
+  assert.equal(getNextLoadInfo(run.shift), null);
+  assert.equal(getNextLoadInfo(cloneSnapshot(run.shift)), null);
+  // Every continuation: beat 4 carries the raider onto cell 0, so the bolt never drops.
+  for (const rest of [[false, false], [false, true], [true, false], [true, true]]) {
+    const s = play([false, false, true, ...rest]).shift;
+    assert.deepEqual([s.endReason, s.scheduledLoads[1].loaded, s.scheduledLoads[1].expiredAtCap], ['cap', false, true]);
+  }
+});
+
+test('[R10] the countdown is exact on every small wave: the promised beat is the earliest any tap sequence can drop the entry, or nothing if none can', () => {
+  // Every wave with 1-2 raiders (1 or 2 HP) and 1-2 bolts, entries on distinct
+  // beats 1-5, caps 5 to 7. Walks the full tree of tap sequences.
+  const fork = (s) => structuredClone({ ...s, beatLog: [] });
+  const choose = (arr, k) => (k === 0 ? [[]] : arr.flatMap((x, i) => choose(arr.slice(i + 1), k - 1).map((c) => [x, ...c])));
+  const waves = [];
+  for (let n = 2; n <= 4; n++) {
+    for (const beats of choose([1, 2, 3, 4, 5], n)) {
+      for (let typeMask = 0; typeMask < 1 << n; typeMask++) {
+        const raiderIdx = beats.map((_, i) => i).filter((i) => (typeMask >> i) & 1);
+        const r = raiderIdx.length;
+        if (r < 1 || r > 2 || n - r < 1 || n - r > 2) continue;
+        for (let hpMask = 0; hpMask < 1 << r; hpMask++) {
+          const entries = beats.map((beat, i) => {
+            const k = raiderIdx.indexOf(i);
+            return k < 0 ? { beat, type: 'bolt' } : { beat, type: 'raider', hp: ((hpMask >> k) & 1) + 1 };
+          });
+          for (const capBeat of [5, 6, 7]) waves.push({ entries, capBeat });
         }
-        checks++;
-      });
+      }
     }
   }
-  assert.ok(checks > 1000);
+  let checks = 0;
+  // Returns {id: earliest drop beat} over every continuation of `s`.
+  const explore = (s) => {
+    if (s.finished) {
+      const drops = {};
+      for (const r of s.raiders) drops[r.id] = r.spawnedOnBeat;
+      for (const b of s.bolts) drops[b.id] = b.loadedOnBeat;
+      return drops;
+    }
+    const target = s.scheduledLoads.find((l) => !l.loaded && !l.expiredAtCap) ?? null;
+    const live = getNextLoadInfo(s);
+    assert.deepEqual(getNextLoadInfo(cloneSnapshot(s)), live, 'snapshot and live state agree');
+    const children = s.phase === 'ready' ? [false, true] : [false];
+    const sub = children.map((tap) => explore(stepBeat(fork(s), tap)));
+    const earliest = (drops, id) => Math.min(...drops.map((d) => d[id] ?? Infinity));
+    if (target) {
+      const best = earliest(sub, target.id);
+      const where = `${JSON.stringify(s.scheduledLoads.map((l) => [l.beat, l.type, l.hp]))} cap ${s.capBeat} after beat ${s.beat}`;
+      if (live === null) assert.equal(best, Infinity, `${where}: ${target.id} hidden but can drop on ${best}`);
+      else {
+        assert.equal(live.id, target.id, where);
+        assert.equal(s.beat + live.beatsUntil, best, `${where}: ${target.id} promised on ${s.beat + live.beatsUntil}, earliest ${best}`);
+      }
+      if (s.phase === 'ready') {
+        // With a tap armed for the next beat, the countdown follows the pulse it starts.
+        const armed = getNextLoadInfo(s, { armedTap: true });
+        const bestTapped = earliest([sub[1]], target.id);
+        assert.equal(armed === null ? Infinity : s.beat + armed.beatsUntil, bestTapped, `${where}: armed countdown`);
+        assert.deepEqual(getNextLoadInfo(cloneSnapshot(s), { armedTap: true }), armed);
+      }
+      checks++;
+    } else {
+      assert.equal(live, null);
+    }
+    const merged = {};
+    for (const d of sub) for (const [id, beat] of Object.entries(d)) merged[id] = Math.min(merged[id] ?? Infinity, beat);
+    return merged;
+  };
+  const started = Date.now();
+  for (const { entries, capBeat } of waves) explore(createInitialState({ entries }, { capBeat }));
+  assert.equal(waves.length, 1020);
+  // Codex's case (raider beat 1, bolt beat 5, cap 5) is one of them.
+  assert.ok(waves.some((w) => w.capBeat === 5 && JSON.stringify(w.entries) === JSON.stringify([{ beat: 1, type: 'raider', hp: 2 }, { beat: 5, type: 'bolt' }])));
+  assert.ok(checks > 10000, `${checks} checks`);
+  assert.ok(Date.now() - started < 60000, 'runs in under a minute');
 });

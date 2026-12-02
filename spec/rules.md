@@ -61,7 +61,8 @@ the same beat.
 start of its beat, before movement, with the HP from the wave entry. No two
 entries in a shift share a beat (enforced by `validateWaves`). For the
 countdown, the engine exposes the next entry and how many beats remain until it
-drops (`getNextLoadInfo`); what it may show is in R12.
+drops (`getNextLoadInfo`), found by running the engine itself forward; how it
+is computed and what it may show is in R12.
 [`[R10] raiders board on cell 0 at the start of their beat, before movement`, `[data] validateWaves rejects malformed waves`]
 
 **R11. Loader hold.** If a raider is on `loaderCell` at the start of a beat, no
@@ -81,14 +82,23 @@ false`, `endReason: null`).
 [`[R12] a shift ends on the beat its schedule is spent and the belt is empty`, `[R12] at the cap (schedule length + 20) every raider left counts as a breach and the shift ends`, `[R12] raiders still waiting to board at the cap also count as breaches`]
 
 *Countdown and the cap.* The countdown (`getNextLoadInfo`) never promises a
-drop the rules cannot deliver. It shows the next entry in schedule order and
-the earliest beat some tap sequence can actually drop it. Usually that is the
-entry's own beat. While a raider waits on `loaderCell` (R11) it is the beat
-after the belt next runs forward: taps only add backward beats, so the
-earliest release comes with no further taps. If that beat is after the cap
-beat, or the shift has ended, or the entry expired at the cap, the countdown
-shows nothing. The live state and its `cloneSnapshot` give the same answer.
-[`[R10] the countdown never shows an entry that expired at the cap or can no longer drop before it`, `[R10] the countdown does not advertise a drop the waiting raider makes impossible before the cap`, `[R10] the countdown promises exactly the earliest beat some tap sequence can drop the entry, or null if none can`]
+drop the rules cannot deliver. The engine computes it by running itself
+forward from a copy of the current state with no new taps, until the next
+entry in schedule order drops or the shift reaches its cap. A pulse already
+running plays out as committed. The countdown shows the beat that entry drops
+on, or nothing if it doesn't drop by the cap.
+- **Armed reverse:** `getNextLoadInfo(state, { armedTap: true })` gives the
+  same projection with a tap on the next beat.
+- **Earliest beat:** taps only add backward beats, which keep raiders on or
+  bring them back to the loader cell (R8, R11). So the no-tap projection is
+  also the earliest beat any tap sequence can drop the entry.
+- **Breaches:** a breach that would stop the shift (`stopOnBreach`) does not end
+  the projection.
+- **Snapshots:** both projections are recomputed after every beat and carried
+  on `cloneSnapshot`, so the live state and a snapshot always agree.
+- **Nothing shown:** once the shift has ended, or when the entry expired at the
+  cap.
+[`[R10] the countdown never shows an entry that expired at the cap or can no longer drop before it`, `[R10] the countdown does not advertise a drop the waiting raider makes impossible before the cap`, `[R10] the countdown accounts for a running pulse that carries a raider back onto the loader`, `[R10] the countdown is exact on every small wave: the promised beat is the earliest any tap sequence can drop the entry, or nothing if none can`]
 
 **R13. Runs.** A run starts with `startingHearts` (3) hearts, an empty wallet and
 score 0, and plays `shiftCount` (5) shifts in order. The wallet (unspent bolts)
