@@ -18,8 +18,15 @@ import { WorkshopRenderer } from './renderer.js';
 import { telemetryStore } from './telemetry.js';
 
 const SLIDE_MS = 520;
-const INITIAL_SETTLE_MS = 600;
-const MAX_LIVE_BEATS = 20;
+// Beats per shift unless the encounter sets its own `maxBeats` (U3 and U4 use 10).
+const DEFAULT_LIVE_BEATS = 20;
+// Count-in before beat 1: the chip shows READY 3, 2, 1, one beat apart, and
+// beat 1 fires one beat after READY 1. A tap during the count-in arms beat 1.
+const COUNT_IN_BEATS = 3;
+
+function beatLimitFor(encounter) {
+  return encounter?.maxBeats ?? DEFAULT_LIVE_BEATS;
+}
 
 // DOM refs
 const modePills = document.getElementById('modePills');
@@ -155,7 +162,10 @@ function updateLeverAndCycleUi(nowMs) {
     (appState.currentEncounter.bolts?.length || 0) +
     (appState.currentEncounter.loads?.length || 0);
 
-  beatText.textContent = `BEAT ${s.beat}`;
+  beatText.textContent =
+    appState.countInLeft > 0
+      ? `READY ${appState.countInLeft}`
+      : `BEAT ${s.beat} / ${beatLimitFor(appState.currentEncounter)}`;
   miniStats.textContent = `TILL ${s.counters.banks}/${totalBolts} · HITS ${s.counters.hits}`;
 
   // Determine active segment in the 2B + 2F cycle from the beat currently animating
@@ -351,6 +361,8 @@ function startEncounter(encounter, { isRetry = false } = {}) {
   appState.simState = createInitialState(encounter, {
     mode: appState.ruleset,
     stopOnBreach: true,
+    // The engine's own shift cap, where the engine supports one (engine v2).
+    capBeat: beatLimitFor(encounter),
   });
   appState.prevSnapshot = cloneSnapshot(appState.simState);
   appState.currSnapshot = cloneSnapshot(appState.simState);
@@ -361,7 +373,8 @@ function startEncounter(encounter, { isRetry = false } = {}) {
   const now = performance.now();
   appState.lastTickMs = now;
   appState.slideStartMs = now - SLIDE_MS;
-  appState.currentBeatIntervalMs = appState.beatMs + INITIAL_SETTLE_MS;
+  appState.countInLeft = COUNT_IN_BEATS;
+  appState.currentBeatIntervalMs = appState.beatMs;
   appState.nextBeatDueMs = now + appState.currentBeatIntervalMs;
 
   renderer.clearFx();
@@ -394,7 +407,8 @@ function advanceSimulationBeat(nowMs) {
     else if (ev.type === 'breach') soundEngine.playBreach();
   }
 
-  if (s.beat >= MAX_LIVE_BEATS && !s.finished) {
+  // The engine ends the shift at its cap when it has one; otherwise stop here.
+  if (s.beat >= beatLimitFor(appState.currentEncounter) && !s.finished) {
     s.finished = true;
   }
 
@@ -411,7 +425,17 @@ function animationLoop(nowMs) {
   const s = appState.simState;
 
   if (!appState.paused && !s.finished) {
-    if (nowMs >= appState.nextBeatDueMs) {
+    if (nowMs >= appState.nextBeatDueMs && appState.countInLeft > 1) {
+      // Count-in tick: no engine step, and an armed tap stays armed for beat 1.
+      appState.countInLeft -= 1;
+      soundEngine.playBeat(1);
+      updateLeverAndCycleUi(nowMs);
+      appState.lastTickMs = nowMs;
+      appState.currentBeatIntervalMs = appState.beatMs;
+      appState.nextBeatDueMs = nowMs + appState.beatMs;
+    } else if (nowMs >= appState.nextBeatDueMs) {
+      // The tick after READY 1 is beat 1.
+      appState.countInLeft = 0;
       advanceSimulationBeat(nowMs);
       appState.lastTickMs = nowMs;
       appState.currentBeatIntervalMs = appState.beatMs;
