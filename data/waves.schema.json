@@ -22,7 +22,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "note": { "type": "string" },
-        "tip": { "type": "string", "minLength": 1, "maxLength": 60, "description": "One line for the player, shown before the shift starts (getShiftPreview). At most 60 characters." },
+        "tip": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[^\\r\\n]*$", "description": "One line (no line breaks) for the player, shown before the shift starts (getShiftPreview). At most 60 characters." },
         "parBolts": { "type": "integer", "minimum": 0, "description": "Optional. Bolts banked in the solver's best result for this shift with no defenders bought (par never has a breach). At most the shift's bolt entries. Used for stars: spec/rules.md S1." },
         "entries": {
           "type": "array",

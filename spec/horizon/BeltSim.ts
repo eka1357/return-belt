@@ -860,6 +860,8 @@ export function validateWaves(waves: unknown, options: { requireTip?: boolean } 
       if (requireTip) errors.push(`${at}.tip is required`);
     } else if (typeof shift.tip !== 'string' || shift.tip === '' || Array.from(shift.tip as string).length > TIP_MAX_LENGTH) {
       errors.push(`${at}.tip must be a non-empty string of at most ${TIP_MAX_LENGTH} characters`);
+    } else if (/[\r\n]/.test(shift.tip as string)) {
+      errors.push(`${at}.tip must be one line (no line breaks)`);
     }
     const parOk = typeof shift.parBolts === 'number' && Number.isInteger(shift.parBolts);
     if (shift.parBolts !== undefined && (!parOk || shift.parBolts < 0)) errors.push(`${at}.parBolts must be an integer >= 0`);
@@ -1214,7 +1216,7 @@ export interface ShiftPreview {
 export function getShiftPreview(run: RunState, shiftNumber: number): ShiftPreview {
   const shifts = run.waves.shifts;
   if (typeof shiftNumber !== 'number' || !Number.isInteger(shiftNumber) || shiftNumber < 1 || shiftNumber > shifts.length) {
-    throw new RangeError(`shiftNumber must be an integer from 1 to ${shifts.length}, not ${shiftNumber}`);
+    throw new RangeError(`shiftNumber must be an integer from 1 to ${shifts.length}, not ${String(shiftNumber)}`);
   }
   const shift = shifts[shiftNumber - 1];
   const raiders: number[] = [];
@@ -1268,7 +1270,7 @@ export interface StarResult {
 export function evaluateStars(shiftResult: ShiftSummary, parBolts?: number | null): StarResult {
   const hasPar = parBolts !== null && parBolts !== undefined;
   if (hasPar && (!Number.isInteger(parBolts) || (parBolts as number) < 0)) {
-    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);
+    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);
   }
   const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);
   const noBreach = shiftResult.breaches === 0;

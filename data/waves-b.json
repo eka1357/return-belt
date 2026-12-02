@@ -33,7 +33,7 @@
     {
       "id": "shift-3b",
       "note": "Variant B of shift 3, same par (6 bolts, 5 taps). Two Scrappers, two Plated; a second riveter on cell 1 or 2 beats cell 4 or 5, as in shift 3.",
-      "tip": "One step past the riveter, a reverse hits twice.",
+      "tip": "One step past the riveter, a reverse can hit twice.",
       "parBolts": 6,
       "entries": [
         { "beat": 3, "type": "raider", "hp": 2 },

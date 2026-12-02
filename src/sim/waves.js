@@ -48,6 +48,8 @@ export function validateWaves(waves, { requireTip = true } = {}) {
       if (requireTip) errors.push(`${at}.tip is required`);
     } else if (typeof shift.tip !== 'string' || shift.tip === '' || [...shift.tip].length > TIP_MAX_LENGTH) {
       errors.push(`${at}.tip must be a non-empty string of at most ${TIP_MAX_LENGTH} characters`);
+    } else if (/[\r\n]/.test(shift.tip)) {
+      errors.push(`${at}.tip must be one line (no line breaks)`);
     }
     if (shift.parBolts !== undefined && (!Number.isInteger(shift.parBolts) || shift.parBolts < 0)) {
       errors.push(`${at}.parBolts must be an integer >= 0`);

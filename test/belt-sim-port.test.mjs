@@ -417,7 +417,7 @@ const BAD_WAVES = [
     { id: 'p6', parBolts: 3, entries: 'none' }, { id: 'p7', parBolts: 0, entries: [] }, { id: 'p8', parBolts: 2, entries: [{ beat: 1, type: 'bolt' }, 7, { beat: 3, type: 'bolt' }] }] },
   // Tips: required in wave data, at most 60 characters (counted as code points).
   { version: 1, shifts: [{ id: 't1', tip: '', entries: [] }, { id: 't2', tip: 7, entries: [] }, { id: 't3', tip: 'x'.repeat(61), entries: [] },
-    { id: 't4', tip: 'x'.repeat(60), entries: [] }, { id: 't5', tip: '\u{1F527}'.repeat(60), entries: [] }, { id: 't6', tip: null, entries: [] }, { id: 't7', entries: [] }] },
+    { id: 't4', tip: 'x'.repeat(60), entries: [] }, { id: 't8', tip: 'line one\nline two', entries: [] }, { id: 't9', tip: 'a\rb', entries: [] }, { id: 't5', tip: '\u{1F527}'.repeat(60), entries: [] }, { id: 't6', tip: null, entries: [] }, { id: 't7', entries: [] }] },
   { version: 1, shifts: [{ id: 'ok', tip: 'One tip.', entries: [{ beat: 1, type: 'bolt' }] }] },
 ];
 const CONFIGS = [
@@ -442,6 +442,9 @@ function validationSuite(port) {
   for (const [cfg, waves] of [[{}, TEST_WAVES], [{ shiftCount: 1 }, WAVES_JSON], [{}, WAVES_JSON], [{ shiftCount: 1 }, BAD_WAVES[7]], [{ cellCount: 3 }, TEST_WAVES], [{ shiftCount: 1 }, BAD_WAVES[8]]]) {
     const [a, b] = sameCall(() => api.createRun(cfg, waves, 3), () => port.createRun(cfg, waves, 3), () => `createRun ${JSON.stringify(cfg)}`);
     if (a) sameRun(port, a, b, () => `createRun ${JSON.stringify(cfg)}`);
+    // Any bad shift number throws the same RangeError (a Symbol too: Codex, PR #19).
+    if (a) for (const n of [Symbol('invalid'), {}, 1n, '2', 0, 2.5, NaN, null, undefined, a.config.shiftCount + 1]) sameCall(() => api.getShiftPreview(a, n), () => port.getShiftPreview(b, n), () => `preview ${String(n)}`);
+    if (a) sameCall(() => api.evaluateStars(api.evaluateShift(a), Symbol('par')), () => port.evaluateStars(port.evaluateShift(b), Symbol('par')), () => 'evaluateStars(Symbol)');
     // BAD_WAVES[8] has no tip: createRun accepts it and the preview's tip is null.
     if (a) same(port.getShiftPreview(b, 1), api.getShiftPreview(a, 1), () => `createRun ${JSON.stringify(cfg)}: preview`);
   }
@@ -679,7 +682,8 @@ export const ENGINE_RULES = [
   ['three stars at par', 'if (hasPar && banked >= (threeStarBolts as number)) stars = 3;', ''],
   ['stars need no breach', 'if (noBreach) {', 'if (true) {'],
   ['chute-net saves count for stars', 'const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);', 'const banked = shiftResult.banks;'],
-  ['bad parBolts refused', '    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);\n', ''],
+  ['bad parBolts refused', '    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);\n', ''],
+  ['tips are one line', "    } else if (/[\r\n]/.test(shift.tip as string)) {\n      errors.push(`${at}.tip must be one line (no line breaks)`);\n    }", '    }'],
   // Retry (D6)
   ['retry restores hearts', 'run.hearts = start.hearts;', ''],
   ['retry restores heart capacity', 'run.heartCapacity = start.heartCapacity;', ''],
