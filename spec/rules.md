@@ -264,18 +264,40 @@ never taps records exactly what `forward_only` records.
 
 ## Horizon port
 
-`spec/horizon/BeltSim.ts` is a TypeScript port of the committed-mode beat
-(direction, drops with the hold, movement, hits, breaches, scrap and bank, cap,
-end check) for the Horizon Studio spike. It must give the same beat log as the
-engine; a rule change here needs the same change there. `spec/horizon/fixtures.md`
-is generated from the engine (`node src/sim/fixtures-export.mjs`) and must be
+`spec/horizon/BeltSim.ts` is a self-contained TypeScript port of the whole
+engine for Horizon Studio (Path A): the committed-mode beat (direction, drops
+with the hold, boarding, movement, hits, breaches, scrap and bank, cap, end
+check, stopOnBreach), the countdown projection (`getNextLoadInfo`), the shift
+outcome, config and wave validation, ID assignment, and the run API (`createRun`,
+`stepRun` for api.js `stepBeat`, `runShift`, `evaluateShift`, `buyDefender`,
+`startNextShift`, `retryShift`), with the Dec 1 decisions: two door plates and
+`heartCapacity`, `parBolts` and stars (`evaluateStars`), and the Overtime config
+keys. Not ported: the `free_toggle` diagnostic mode. It must give the same beat
+log, countdown, outcome, run state and stars as the engine; a rule change here
+needs the same change there. `test/belt-sim-port.test.mjs` compares them after
+every beat on all eight encounters (with engine defaults and with the harness
+cap and stop-on-breach) and four capped wave belts, on every shift of
+`data/waves.json` under all 30 defender loadouts (second riveter on no cell or
+each allowed cell, chute net or not, 0 to 2 door plates) with a retry after
+each schedule, and on whole runs over a five-shift test wave set with purchases
+and retries, checking stars at every step.
+
+`npm test` runs these comparisons on small seeded samples. `npm run test:full`
+runs the full sizes: every 10-beat tap schedule plus 10,000 random complete
+schedules per belt; for each shift of `data/waves.json` and each loadout, 256
+ten-beat schedules plus 300 random complete ones (16,680 per shift); at least
+10,000 shifts in whole runs. It then removes each engine and run rule from the port in turn and
+requires the comparison to fail. `npm run test:full` must pass before any pull
+request that touches `src/sim` or `BeltSim.ts` merges.
+
+`spec/horizon/fixtures.md` is generated from the engine (`node src/sim/fixtures-export.mjs`) and must be
 regenerated when an outcome changes. Fixture W is a frozen copy of the
 placeholder shift `data/waves.json` had on 2026-12-02; it is not read from that
 file. Its cases (fixtures A and B with a tap on
 beat 1 and on beat 2, fixture W with taps on beats 2 and 3, fixture A with no
 tap) show every rule the spike includes, and removing any one of those rules
 from the port changes at least one case.
-[`[port] BeltSim.ts matches the JS engine beat by beat on fixtures A and B under every 10-beat tap schedule` and `[port] BeltSim.ts also matches on every other encounter and on capped wave shifts with raiders boarding and held drops`, both in `test/belt-sim-port.test.mjs` (skipped where Node cannot run TypeScript); `[port] every rule the spike includes changes at least one fixture table when it is removed from BeltSim.ts`; `[horizon] spec/horizon/fixtures.md is up to date with the engine (regenerate: node src/sim/fixtures-export.mjs)` , `[horizon] fixture W is frozen: its own entries, never read from data/waves.json` and `[horizon] the fixture cases show every rule the spike includes, and W is needed for the ones A and B never show` in `test/fixtures-export.test.mjs`]
+[`[port] BeltSim.ts matches the JS engine beat by beat on all eight encounters (engine defaults, and the harness cap with stop-on-breach) and four capped wave belts: 10-beat tap schedules and seeded random complete schedules (every 10-beat schedule and 10,000 random ones each under test:full)`, `[port] BeltSim.ts matches the run API on every shift of data/waves.json under all 30 defender loadouts (0 to 2 door plates), with a retry after every schedule`, `[port] BeltSim.ts matches the run API on whole runs over a five-shift test wave set: shops, purchases (two door plates), refusals, retries, runShift and stars`, `[port] BeltSim.ts validates config, waves and IDs exactly like the JS engine`, `[port] removing any engine or run rule from BeltSim.ts makes the comparison fail` (test:full only), all in `test/belt-sim-port.test.mjs` (skipped where Node cannot run TypeScript); `[port] every rule the spike includes changes at least one fixture table when it is removed from BeltSim.ts`; `[horizon] spec/horizon/fixtures.md is up to date with the engine (regenerate: node src/sim/fixtures-export.mjs)`, `[horizon] fixture W is frozen: its own entries, never read from data/waves.json` and `[horizon] the fixture cases show every rule the spike includes, and W is needed for the ones A and B never show` in `test/fixtures-export.test.mjs`]
 
 ## Config
 
