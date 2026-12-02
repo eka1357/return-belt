@@ -29,6 +29,12 @@ body {
   user-select: none;
 }
 
+/* Harness-only labels (cell numbers, LOADER 0, CELL 3 (1 DMG), GATE 6, < 0,
+   TILL x/y · HITS n): hidden in ?mode=playtest, which plays like the real game. */
+body.mode-playtest .harness-label {
+  display: none;
+}
+
 .hidden {
   display: none !important;
 }
