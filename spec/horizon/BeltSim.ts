@@ -14,8 +14,9 @@
 // Not ported: the `free_toggle` diagnostic mode (a test-harness mode outside
 // the design, never in the game), the harness encounters' text labels and
 // shuffled playlist, and evaluateOutcome's English summary strings.
-// Not yet ported: the Dec 1 decisions in PR #9 (door plate bought twice,
-// heartCapacity, par and stars, Overtime keys). They follow once #9 merges.
+// The Dec 1 decisions (PR #9) are in: two door plates, heartCapacity, parBolts
+// and stars (evaluateStars), and the Overtime config keys. Overtime itself is
+// not built in the engine either.
 //
 // HOW PRESENTATION CODE USES IT: A WHOLE RUN
 //   const run = createRun({}, WAVES, seed);   // WAVES: data/waves.json, pasted in
@@ -33,7 +34,9 @@
 //     run.phase 'over'  -> run.result is 'survived' or 'out_of_hearts'.
 //     run.history[run.history.length - 1] is the summary of the shift just
 //     played (the shift-end screen); evaluateShift(run) returns the same.
-//   retryShift(run) puts hearts, wallet, score and defenders back to the start
+//     evaluateStars(summary, WAVES.shifts[n - 1].parBolts) gives its stars and
+//     what each star needs (twoStarBolts, threeStarBolts).
+//   retryShift(run) puts hearts, heart capacity, wallet, score and defenders back to the start
 //   of the current shift and replays it from beat 0.
 //
 // THE BELT (run.shift, or a belt of your own from createBelt(FIXTURE_A))
@@ -56,7 +59,8 @@
 export interface DefenderCosts {
   secondRiveter: number;
   chuteNet: number;
-  doorPlate: number;
+  doorPlate: number; // the first door plate
+  secondDoorPlate: number; // the second door plate
 }
 
 /** Every tunable number in the game (spec/rules.md, Config). */
@@ -77,7 +81,12 @@ export interface BeltConfig {
   shopAfterShifts: number[]; // shift numbers (1-based) followed by a shop
   secondRiveterCells: number[]; // where the second riveter may go
   costs: DefenderCosts; // prices in bolts
+  overtimeHpBonus: number; // Overtime (P1, not built): HP added to every raider, never above OVERTIME_HP_CAP
+  overtimeBeatMs: number; // Overtime (P1, not built): beat length, presentation only
 }
+
+/** Overtime raises raider HP at run time, but never above this. */
+export const OVERTIME_HP_CAP = 5;
 
 export const DEFAULT_BELT_CONFIG: BeltConfig = {
   cellCount: 7,
@@ -95,7 +104,9 @@ export const DEFAULT_BELT_CONFIG: BeltConfig = {
   capExtraBeats: 20,
   shopAfterShifts: [1, 2, 3, 4],
   secondRiveterCells: [1, 2, 4, 5],
-  costs: { secondRiveter: 8, chuteNet: 5, doorPlate: 6 },
+  costs: { secondRiveter: 8, chuteNet: 5, doorPlate: 6, secondDoorPlate: 9 },
+  overtimeHpBonus: 1,
+  overtimeBeatMs: 900,
 };
 
 export interface ConfigOverrides {
@@ -115,6 +126,8 @@ export interface ConfigOverrides {
   shopAfterShifts?: number[];
   secondRiveterCells?: number[];
   costs?: Partial<DefenderCosts>;
+  overtimeHpBonus?: number;
+  overtimeBeatMs?: number;
 }
 
 function isNonNegInt(v: unknown): boolean {
@@ -143,11 +156,14 @@ export function resolveConfig(overrides: ConfigOverrides = {}): BeltConfig {
     shopAfterShifts: pick('shopAfterShifts').slice(),
     secondRiveterCells: pick('secondRiveterCells').slice(),
     costs: { ...d.costs, ...(overrides.costs || {}) },
+    overtimeHpBonus: pick('overtimeHpBonus'),
+    overtimeBeatMs: pick('overtimeBeatMs'),
   };
   const errors: string[] = [];
   const intKeys = [
     'cellCount', 'loaderCell', 'doorCell', 'reverseBeats', 'rearmBeats', 'riveterDamage',
     'beatMs', 'testBeatMs', 'startingHearts', 'maxHearts', 'shiftCount', 'capExtraBeats',
+    'overtimeHpBonus', 'overtimeBeatMs',
   ];
   for (const key of intKeys) {
     if (!isNonNegInt((cfg as any)[key])) errors.push(`${key} must be a non-negative integer`);
@@ -785,6 +801,7 @@ export interface WaveEntry {
 export interface WaveShift {
   id: string;
   note?: string;
+  parBolts?: number; // bolts banked in the solver's best no-defender result
   entries: WaveEntry[];
 }
 
@@ -826,13 +843,21 @@ export function validateWaves(waves: unknown): string[] {
       continue;
     }
     for (const key of Object.keys(shift)) {
-      if (key !== 'id' && key !== 'note' && key !== 'entries') errors.push(`${at} has unknown key "${key}"`);
+      if (key !== 'id' && key !== 'note' && key !== 'parBolts' && key !== 'entries') errors.push(`${at} has unknown key "${key}"`);
     }
     if (typeof shift.id !== 'string' || shift.id === '') errors.push(`${at}.id must be a non-empty string`);
     if (shift.note !== undefined && typeof shift.note !== 'string') errors.push(`${at}.note must be a string`);
+    const parOk = typeof shift.parBolts === 'number' && Number.isInteger(shift.parBolts);
+    if (shift.parBolts !== undefined && (!parOk || shift.parBolts < 0)) errors.push(`${at}.parBolts must be an integer >= 0`);
     if (!Array.isArray(shift.entries)) {
       errors.push(`${at}.entries must be an array`);
       continue;
+    }
+    // Par is played with no defenders, so no chute net: it can't bank more
+    // bolts than the shift drops.
+    const boltEntries = (shift.entries as any[]).filter((e) => isPlainObject(e) && e.type === 'bolt').length;
+    if (parOk && shift.parBolts > boltEntries) {
+      errors.push(`${at}.parBolts (${shift.parBolts}) must not exceed the shift's ${boltEntries} bolt entries`);
     }
     let lastBeat = 0;
     const seenIds: { [id: string]: boolean } = Object.create(null);
@@ -887,11 +912,12 @@ export type DefenderId = 'secondRiveter' | 'chuteNet' | 'doorPlate';
 export interface Defenders {
   secondRiveterCell: number | null; // null until bought
   chuteNet: boolean;
-  doorPlate: boolean;
+  doorPlates: number; // door plates bought: 0, 1 or 2
 }
 
 export interface RunValues {
   hearts: number;
+  heartCapacity: number;
   wallet: number;
   score: number;
   defenders: Defenders;
@@ -926,6 +952,7 @@ export interface RunState {
   result: null | 'survived' | 'out_of_hearts';
   shiftNumber: number; // 1-based number of the current (or last) shift
   hearts: number;
+  heartCapacity: number; // max hearts: startingHearts + 1 per door plate, never above maxHearts
   wallet: number; // bolts to spend; carries over between shifts
   score: number; // bolts banked this run; spending never lowers it
   defenders: Defenders;
@@ -935,7 +962,7 @@ export interface RunState {
 }
 
 function snapshotRunValues(run: RunState): RunValues {
-  return { hearts: run.hearts, wallet: run.wallet, score: run.score, defenders: { ...run.defenders } };
+  return { hearts: run.hearts, heartCapacity: run.heartCapacity, wallet: run.wallet, score: run.score, defenders: { ...run.defenders } };
 }
 
 function riveterCellsFor(config: BeltConfig, defenders: Defenders): number[] {
@@ -1032,7 +1059,7 @@ export function createRun(config: ConfigOverrides, waves: Waves, seed: number): 
   if (waves.shifts.length !== cfg.shiftCount) {
     throw new RangeError(`waves has ${waves.shifts.length} shifts but config.shiftCount is ${cfg.shiftCount}`);
   }
-  const defenders: Defenders = { secondRiveterCell: null, chuteNet: false, doorPlate: false };
+  const defenders: Defenders = { secondRiveterCell: null, chuteNet: false, doorPlates: 0 };
   const run: RunState = {
     config: cfg,
     waves: JSON.parse(JSON.stringify(waves)),
@@ -1041,11 +1068,12 @@ export function createRun(config: ConfigOverrides, waves: Waves, seed: number): 
     result: null,
     shiftNumber: 1,
     hearts: cfg.startingHearts,
+    heartCapacity: cfg.startingHearts,
     wallet: 0,
     score: 0,
     defenders,
     shift: createBelt({}), // replaced by beginShift
-    shiftStart: { hearts: 0, wallet: 0, score: 0, defenders: { ...defenders } },
+    shiftStart: { hearts: 0, heartCapacity: 0, wallet: 0, score: 0, defenders: { ...defenders } },
     history: [],
   };
   beginShift(run);
@@ -1103,17 +1131,25 @@ export function evaluateShift(run: RunState): ShiftSummary {
 
 export type BuyResult = { ok: true } | { ok: false; reason: string };
 
-/** Buy a defender in the shop (D1-D5). `cell` is required for the second riveter. */
+// Door plates in buying order: the first costs costs.doorPlate, the second costs.secondDoorPlate.
+const DOOR_PLATE_COSTS: ('doorPlate' | 'secondDoorPlate')[] = ['doorPlate', 'secondDoorPlate'];
+
+/**
+ * Buy a defender in the shop (D1-D5). The second riveter and the chute net can
+ * be bought once, the door plate twice. `cell` is required for the second riveter.
+ */
 export function buyDefender(run: RunState, defender: string, options: { cell?: number } = {}): BuyResult {
   const cfg = run.config;
   if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };
   if (defender !== 'secondRiveter' && defender !== 'chuteNet' && defender !== 'doorPlate') {
     return { ok: false, reason: 'unknown_defender' };
   }
-  const owned =
-    defender === 'secondRiveter' ? run.defenders.secondRiveterCell !== null : run.defenders[defender as 'chuteNet' | 'doorPlate'];
+  let owned: boolean;
+  if (defender === 'secondRiveter') owned = run.defenders.secondRiveterCell !== null;
+  else if (defender === 'doorPlate') owned = run.defenders.doorPlates >= DOOR_PLATE_COSTS.length;
+  else owned = run.defenders.chuteNet;
   if (owned) return { ok: false, reason: 'already_owned' };
-  const cost = cfg.costs[defender as DefenderId];
+  const cost = defender === 'doorPlate' ? cfg.costs[DOOR_PLATE_COSTS[run.defenders.doorPlates]] : cfg.costs[defender as 'secondRiveter' | 'chuteNet'];
   if (run.wallet < cost) return { ok: false, reason: 'not_enough_bolts' };
 
   if (defender === 'secondRiveter') {
@@ -1123,9 +1159,11 @@ export function buyDefender(run: RunState, defender: string, options: { cell?: n
     }
     run.defenders.secondRiveterCell = cell;
   } else if (defender === 'doorPlate') {
-    if (run.hearts >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };
-    run.defenders.doorPlate = true;
-    run.hearts = Math.min(cfg.maxHearts, run.hearts + 1);
+    // +1 max heart and +1 current heart, never above maxHearts.
+    if (run.heartCapacity >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };
+    run.defenders.doorPlates += 1;
+    run.heartCapacity += 1;
+    run.hearts = Math.min(run.heartCapacity, run.hearts + 1);
   } else {
     run.defenders.chuteNet = true;
   }
@@ -1145,6 +1183,7 @@ export function startNextShift(run: RunState): RunState {
 export function retryShift(run: RunState): RunState {
   const start = run.shiftStart;
   run.hearts = start.hearts;
+  run.heartCapacity = start.heartCapacity;
   run.wallet = start.wallet;
   run.score = start.score;
   run.defenders = { ...start.defenders };
@@ -1152,6 +1191,41 @@ export function retryShift(run: RunState): RunState {
   run.result = null;
   beginShift(run);
   return run;
+}
+
+// ---------- stars (S1) ----------
+
+export interface StarResult {
+  stars: 0 | 1 | 2 | 3;
+  banked: number; // bolts banked this shift, chute-net saves included
+  noBreach: boolean;
+  parBolts: number | null;
+  twoStarBolts: number | null; // bolts needed for 2 stars (par - 2, at least 0); null with no par
+  threeStarBolts: number | null; // bolts needed for 3 stars (par); null with no par
+}
+
+/**
+ * Stars for one shift. 1 star: no breach. 2 stars: no breach and at least
+ * parBolts - 2 banked. 3 stars: no breach and at least parBolts banked.
+ * Chute-net saves count as banked. With no par (null or undefined) only the
+ * first star can be earned. Throws RangeError for a bad parBolts, like api.js.
+ */
+export function evaluateStars(shiftResult: ShiftSummary, parBolts?: number | null): StarResult {
+  const hasPar = parBolts !== null && parBolts !== undefined;
+  if (hasPar && (!Number.isInteger(parBolts) || (parBolts as number) < 0)) {
+    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);
+  }
+  const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);
+  const noBreach = shiftResult.breaches === 0;
+  const twoStarBolts = hasPar ? Math.max(0, (parBolts as number) - 2) : null;
+  const threeStarBolts = hasPar ? (parBolts as number) : null;
+  let stars: 0 | 1 | 2 | 3 = 0;
+  if (noBreach) {
+    stars = 1;
+    if (hasPar && banked >= (twoStarBolts as number)) stars = 2;
+    if (hasPar && banked >= (threeStarBolts as number)) stars = 3;
+  }
+  return { stars, banked, noBreach, parBolts: hasPar ? (parBolts as number) : null, twoStarBolts, threeStarBolts };
 }
 
 // ---------- spike fixtures and the debug-button report ----------

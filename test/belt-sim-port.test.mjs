@@ -31,9 +31,15 @@ const skip = canRunTs ? false : `this runtime (${process.version}) cannot run Ty
 const WAVES_JSON = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/waves.json'), 'utf8'));
 
 // Sample sizes. QUICK is a prefix of FULL (same seeds, fewer samples), so a
-// mismatch QUICK finds, FULL finds too. The mutation test tries QUICK first.
+// mismatch QUICK finds, FULL finds too. `npm test` runs QUICK; `npm run
+// test:full` (RB_FULL=1) runs FULL and the engine-rule mutation check, which
+// tries QUICK first. test:full must pass before a PR touching src/sim or
+// BeltSim.ts merges.
 const FULL = { prefixMasks: 1024, random: 10000, loadoutRandom: 500, runShiftPlays: 10000, runMin: 2000 };
 const QUICK = { prefixMasks: 256, random: 200, loadoutRandom: 10, runShiftPlays: 150, runMin: 30 };
+const RUN_FULL = process.env.RB_FULL === '1';
+const SIZE = RUN_FULL ? FULL : QUICK;
+const fullOnly = skip || (RUN_FULL ? false : 'only under npm run test:full (RB_FULL=1)');
 const PREFIX_BEATS = 10; // exhaustive schedules cover the first 10 beats, no taps after
 const MAX_BELT_BEATS = 40; // uncapped belts stop here
 const SCHEDULE_LEN = 64; // random schedules: one tap decision per beat
@@ -86,8 +92,11 @@ const summaryView = (h) => ({ ...h, acceptedTapBeats: [...h.acceptedTapBeats] })
 function runView(run) {
   return {
     phase: run.phase, result: run.result, shiftNumber: run.shiftNumber, seed: run.seed,
-    hearts: run.hearts, wallet: run.wallet, score: run.score, defenders: { ...run.defenders },
-    shiftStart: run.shiftStart && { hearts: run.shiftStart.hearts, wallet: run.shiftStart.wallet, score: run.shiftStart.score, defenders: { ...run.shiftStart.defenders } },
+    hearts: run.hearts, heartCapacity: run.heartCapacity, wallet: run.wallet, score: run.score, defenders: { ...run.defenders },
+    shiftStart: run.shiftStart && {
+      hearts: run.shiftStart.hearts, heartCapacity: run.shiftStart.heartCapacity, wallet: run.shiftStart.wallet,
+      score: run.shiftStart.score, defenders: { ...run.shiftStart.defenders },
+    },
     history: run.history.map(summaryView),
   };
 }
@@ -101,7 +110,14 @@ function same(actual, expected, where) {
 function sameRun(port, js, ts, where) {
   same(runView(ts), runView(js), () => `${where()}: run`);
   same(tsBelt(port, ts.shift), jsBelt(js.shift, shiftEncounter(js.shift)), () => `${where()}: run.shift`);
-  same(summaryView(port.evaluateShift(ts)), summaryView(api.evaluateShift(js)), () => `${where()}: evaluateShift`);
+  const summaryJs = api.evaluateShift(js);
+  same(summaryView(port.evaluateShift(ts)), summaryView(summaryJs), () => `${where()}: evaluateShift`);
+  // Stars for this shift: with its own parBolts, with no par, and with good and bad values.
+  const own = js.waves.shifts[js.shiftNumber - 1].parBolts;
+  for (const par of [own, undefined, null, 0, 1, 2, 3, 5, -1, 1.5]) {
+    const [a, b] = sameCall(() => api.evaluateStars(summaryJs, par), () => port.evaluateStars(port.evaluateShift(ts), par), () => `${where()}: evaluateStars(${par})`);
+    if (a) same(b, a, () => `${where()}: evaluateStars(${par}) value`);
+  }
 }
 
 /** Both throw the same error, or both return the same value. */
@@ -211,12 +227,12 @@ function driveShift(port, js, ts, tapOn, where) {
 }
 
 const PREP_SHIFT = { id: 'prep', entries: [{ beat: 1, type: 'bolt' }] };
-const FREE_SHOP = { shiftCount: 2, shopAfterShifts: [1], costs: { secondRiveter: 0, chuteNet: 0, doorPlate: 0 } };
+const FREE_SHOP = { shiftCount: 2, shopAfterShifts: [1], costs: { secondRiveter: 0, chuteNet: 0, doorPlate: 0, secondDoorPlate: 0 } };
 const LOADOUTS = [];
 for (const cell of [null, 1, 2, 4, 5]) {
-  for (const chuteNet of [false, true]) for (const doorPlate of [false, true]) LOADOUTS.push({ cell, chuteNet, doorPlate });
+  for (const chuteNet of [false, true]) for (const doorPlates of [0, 1, 2]) LOADOUTS.push({ cell, chuteNet, doorPlates });
 }
-const loadoutName = (l) => `riveter2 ${l.cell ?? '-'}, net ${l.chuteNet ? 'y' : 'n'}, plate ${l.doorPlate ? 'y' : 'n'}`;
+const loadoutName = (l) => `riveter2 ${l.cell ?? '-'}, net ${l.chuteNet ? 'y' : 'n'}, plates ${l.doorPlates}`;
 
 /**
  * Every shift of data/waves.json under every defender loadout. Each loadout is
@@ -239,7 +255,7 @@ function wavesSuite(port, size, stats = {}) {
       };
       if (lo.cell !== null) buy('secondRiveter', { cell: lo.cell });
       if (lo.chuteNet) buy('chuteNet');
-      if (lo.doorPlate) buy('doorPlate');
+      for (let k = 0; k < lo.doorPlates; k++) buy('doorPlate');
       api.startNextShift(js);
       port.startNextShift(ts);
       sameRun(port, js, ts, () => `${name}, shift 2 start`);
@@ -261,21 +277,22 @@ function wavesSuite(port, size, stats = {}) {
 export const TEST_WAVES = {
   version: 1,
   shifts: [
-    { id: 't1-warmup', entries: [{ beat: 1, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 5, type: 'bolt' }, { beat: 7, type: 'bolt' }] },
+    { id: 't1-warmup', parBolts: 3, entries: [{ beat: 1, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 5, type: 'bolt' }, { beat: 7, type: 'bolt' }] },
     { id: 't2-holds', entries: [{ beat: 1, type: 'raider', hp: 3 }, { beat: 2, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'bolt' }] },
-    { id: 't3-brute', entries: [{ beat: 1, type: 'bolt' }, { beat: 2, type: 'raider', hp: 4 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'raider', hp: 2 }, { beat: 8, type: 'bolt' }, { beat: 9, type: 'bolt' }] },
+    { id: 't3-brute', parBolts: 2, entries: [{ beat: 1, type: 'bolt' }, { beat: 2, type: 'raider', hp: 4 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'raider', hp: 2 }, { beat: 8, type: 'bolt' }, { beat: 9, type: 'bolt' }] },
     // Explicit "S4-2" makes the generated IDs skip to S4-3 and S4-4.
     { id: 't4-ids', entries: [{ beat: 1, type: 'bolt', id: 'S4-2' }, { beat: 2, type: 'raider', hp: 3 }, { beat: 3, type: 'bolt' }, { beat: 5, type: 'raider', hp: 2, id: 'boss' }] },
-    { id: 't5-long', entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 3, type: 'bolt' }, { beat: 10, type: 'raider', hp: 3 }, { beat: 14, type: 'bolt' }, { beat: 18, type: 'raider', hp: 4 }, { beat: 22, type: 'bolt' }] },
+    { id: 't5-long', parBolts: 0, entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 3, type: 'bolt' }, { beat: 10, type: 'raider', hp: 3 }, { beat: 14, type: 'bolt' }, { beat: 18, type: 'raider', hp: 4 }, { beat: 22, type: 'bolt' }] },
   ],
 };
 const RUN_CONFIGS = [
   ['default config', {}],
   ['cheap shop, 2 of 3 hearts, no shop after shift 2, riveter2 allowed on 3',
-    { costs: { secondRiveter: 2, chuteNet: 1, doorPlate: 1 }, startingHearts: 2, maxHearts: 3, shopAfterShifts: [1, 3, 4], secondRiveterCells: [1, 2, 3, 4, 5] }],
-  ['hearts start full, cap 1 beat after the schedule', { costs: { secondRiveter: 1, chuteNet: 1, doorPlate: 0 }, startingHearts: 3, maxHearts: 3, capExtraBeats: 1 }],
+    { costs: { secondRiveter: 2, chuteNet: 1, doorPlate: 1, secondDoorPlate: 2 }, startingHearts: 2, maxHearts: 3, shopAfterShifts: [1, 3, 4], secondRiveterCells: [1, 2, 3, 4, 5] }],
+  ['hearts start full, cap 1 beat after the schedule', { costs: { secondRiveter: 1, chuteNet: 1, doorPlate: 0, secondDoorPlate: 0 }, startingHearts: 3, maxHearts: 3, capExtraBeats: 1 }],
+  ['two cheap door plates, 1 of 5 hearts', { costs: { secondRiveter: 3, chuteNet: 2, doorPlate: 1, secondDoorPlate: 2 }, startingHearts: 1, maxHearts: 5 }],
 ];
-const DEFENDER_CHOICES = ['secondRiveter', 'chuteNet', 'doorPlate', 'laser'];
+const DEFENDER_CHOICES = ['secondRiveter', 'chuteNet', 'doorPlate', 'doorPlate', 'laser'];
 
 /**
  * Whole runs on TEST_WAVES with a seeded random player: taps at a per-run
@@ -368,11 +385,15 @@ const BAD_WAVES = [
     { beat: 3, type: 'raider', hp: 3, id: 'd' }, { beat: 4, type: 'bolt', id: 'd', foo: 1 }, { beat: 4.5, type: 'raider', hp: 1 }, { beat: 6, type: 'raider', hp: 2.5 }] }] },
   { version: 1, shifts: [{ id: 'ok', entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 2, type: 'raider', hp: 4 }, { beat: 3, type: 'bolt', id: 'toString' }] }] },
   WAVES_JSON, TEST_WAVES,
+  { version: 1, shifts: [{ id: 'p1', parBolts: -1, entries: [] }, { id: 'p2', parBolts: 1.5, entries: [{ beat: 1, type: 'bolt' }] }, { id: 'p3', parBolts: '1', entries: [] },
+    { id: 'p4', parBolts: 2, entries: [{ beat: 1, type: 'bolt' }, { beat: 2, type: 'raider', hp: 2 }] }, { id: 'p5', parBolts: 1, entries: [{ beat: 1, type: 'bolt' }] },
+    { id: 'p6', parBolts: 3, entries: 'none' }, { id: 'p7', parBolts: 0, entries: [] }, { id: 'p8', parBolts: 2, entries: [{ beat: 1, type: 'bolt' }, 7, { beat: 3, type: 'bolt' }] }] },
 ];
 const CONFIGS = [
   {}, { cellCount: 8 }, { cellCount: 8, doorCell: 7, secondRiveterCells: [1, 2, 4, 5, 6] }, { loaderCell: 1 }, { reverseBeats: 0 },
   { reverseBeats: 3, rearmBeats: 0 }, { startingHearts: 6 }, { riveterCells: [0] }, { secondRiveterCells: [6, 2.5] },
   { costs: { chuteNet: -1 } }, { beatMs: 1.5 }, { maxHearts: 'x' }, { capExtraBeats: -2, shiftCount: 0.5 },
+  { overtimeHpBonus: -1 }, { overtimeBeatMs: 2.5 }, { overtimeHpBonus: 3, overtimeBeatMs: 600 }, { costs: { secondDoorPlate: -3 } }, { costs: { secondDoorPlate: 4, laser: 'x' } },
 ];
 const SETUPS = [
   { raiders: [{ pos: 4, hp: 1 }, { id: 'R1', pos: 2, hp: 2 }], bolts: [{ pos: 1 }, { pos: 2 }], loads: [{ beat: 3 }], entries: [{ beat: 2, type: 'raider', hp: 3 }, { beat: 3, type: 'bolt', id: 'L1' }] },
@@ -402,27 +423,27 @@ function validationSuite(port) {
 
 // ---------- the comparison tests ----------
 
-test('[port] BeltSim.ts matches the JS engine beat by beat on all eight encounters (engine defaults, and the harness cap with stop-on-breach) and four capped wave belts: every 10-beat tap schedule and 10,000 random complete schedules each', { skip }, async (t) => {
+test('[port] BeltSim.ts matches the JS engine beat by beat on all eight encounters (engine defaults, and the harness cap with stop-on-breach) and four capped wave belts: 10-beat tap schedules and seeded random complete schedules (every 10-beat schedule and 10,000 random ones each under test:full)', { skip }, async (t) => {
   const port = await import(PORT);
-  const stats = encounterSuite(port, FULL);
+  const stats = encounterSuite(port, SIZE);
   t.diagnostic(`${Object.keys(stats).length} cases, ${Object.values(stats).reduce((a, b) => a + b, 0)} schedules`);
   // The port's own fixture definitions build the same belts as the engine's encounters.
   assert.deepEqual(port.createBelt(port.FIXTURE_A), port.createBelt(ENCOUNTERS.A));
   assert.deepEqual(port.createBelt(port.FIXTURE_B), port.createBelt({ ...ENCOUNTERS.B, loads: [], entries: [{ id: 'B1', beat: 3, type: 'bolt' }] }));
 });
 
-test('[port] BeltSim.ts matches the run API on every shift of data/waves.json under all 20 defender loadouts, with a retry after every schedule', { skip }, async (t) => {
+test('[port] BeltSim.ts matches the run API on every shift of data/waves.json under all 30 defender loadouts (0 to 2 door plates), with a retry after every schedule', { skip }, async (t) => {
   const port = await import(PORT);
-  const stats = wavesSuite(port, FULL);
+  const stats = wavesSuite(port, SIZE);
   t.diagnostic(`${Object.keys(stats).length} shift x loadout cases, ${Object.values(stats).reduce((a, b) => a + b, 0)} schedules`);
 });
 
-test('[port] BeltSim.ts matches the run API on whole runs over a five-shift test wave set: shops, purchases, refusals, retries and runShift', { skip }, async (t) => {
+test('[port] BeltSim.ts matches the run API on whole runs over a five-shift test wave set: shops, purchases (two door plates), refusals, retries, runShift and stars', { skip }, async (t) => {
   const port = await import(PORT);
   assert.deepEqual(validateWaves(TEST_WAVES), []);
-  const stats = runSuite(port, FULL);
+  const stats = runSuite(port, SIZE);
   t.diagnostic(JSON.stringify(stats));
-  assert.ok(stats.shiftPlays >= 10000 && stats.retries > 0 && stats.purchases > 0, JSON.stringify(stats));
+  assert.ok(stats.shiftPlays >= SIZE.runShiftPlays && stats.retries > 0 && stats.purchases > 0, JSON.stringify(stats));
 });
 
 test('[port] BeltSim.ts validates config, waves and IDs exactly like the JS engine', { skip }, async () => {
@@ -579,6 +600,10 @@ export const ENGINE_RULES = [
   ['waves: raider HP 2 to 4', 'e.hp < RAIDER_HP_MIN || e.hp > RAIDER_HP_MAX', 'e.hp < RAIDER_HP_MIN'],
   ['waves: no duplicate IDs', 'if (seenIds[e.id]) errors.push', 'if (false) errors.push'],
   ['config: integers', "if (!isNonNegInt((cfg as any)[key])) errors.push(`${key} must be a non-negative integer`);", ''],
+  ['config: Overtime keys checked', "    'overtimeHpBonus', 'overtimeBeatMs',\n  ];", '  ];'],
+  ['config: Overtime defaults', 'overtimeHpBonus: 1,', 'overtimeHpBonus: 2,'],
+  ['waves: parBolts an integer >= 0', 'if (shift.parBolts !== undefined && (!parOk || shift.parBolts < 0)) errors.push', 'if (false) errors.push'],
+  ['waves: parBolts at most the bolt entries', 'if (parOk && shift.parBolts > boltEntries) {', 'if (false) {'],
   ['config: riveter cells inside the belt', 'if (!Number.isInteger(c) || c <= cfg.loaderCell || c >= cfg.doorCell) {', 'if (false) {'],
   ['config: shiftCount matches the waves', 'if (waves.shifts.length !== cfg.shiftCount) {', 'if (false) {'],
   // Runs (R13)
@@ -597,6 +622,9 @@ export const ENGINE_RULES = [
   ['shop closed outside the shop', "if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };", ''],
   ['unknown defenders refused', "    return { ok: false, reason: 'unknown_defender' };", "    return { ok: false, reason: 'not_enough_bolts' };"],
   ['each defender once', "if (owned) return { ok: false, reason: 'already_owned' };", ''],
+  ['door plate at most twice', 'owned = run.defenders.doorPlates >= DOOR_PLATE_COSTS.length;', 'owned = false;'],
+  ['door plates counted', 'run.defenders.doorPlates += 1;', ''],
+  ['second door plate costs secondDoorPlate', "['doorPlate', 'secondDoorPlate'];", "['doorPlate', 'doorPlate'];"],
   ['prices checked', "if (run.wallet < cost) return { ok: false, reason: 'not_enough_bolts' };", ''],
   ['prices paid', 'run.wallet -= cost;', ''],
   ['second riveter is placed', 'if (second !== null && cells.indexOf(second) === -1) cells.push(second);', ''],
@@ -604,10 +632,22 @@ export const ENGINE_RULES = [
   ['second riveter not on a riveter', ' || cfg.riveterCells.indexOf(cell) !== -1) {', ') {'],
   ['chute net saves a scrapped bolt', 'if (run.defenders.chuteNet && s.counters.scraps > 0 && s.chuteNetBanks === 0) {', 'if (false) {'],
   ['chute net needs a scrap', 'if (run.defenders.chuteNet && s.counters.scraps > 0 && s.chuteNetBanks === 0) {', 'if (run.defenders.chuteNet && s.chuteNetBanks === 0) {'],
-  ['door plate adds a heart', 'run.hearts = Math.min(cfg.maxHearts, run.hearts + 1);', ''],
-  ['door plate refused at maxHearts', "if (run.hearts >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };", ''],
+  ['door plate adds a heart', 'run.hearts = Math.min(run.heartCapacity, run.hearts + 1);', ''],
+  ['door plate adds heart capacity', 'run.heartCapacity += 1;', ''],
+  ['door plate refused at maxHearts', "if (run.heartCapacity >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };", ''],
+  ['door plate limit counts capacity, not hearts', 'if (run.heartCapacity >= cfg.maxHearts)', 'if (run.hearts >= cfg.maxHearts)'],
+  // Not listed: "the plate heals only up to capacity" (hearts never exceed the
+  // capacity, so hearts + 1 never exceeds the new capacity: equivalent).
+  // Stars (S1)
+  ['one star for no breach', '    stars = 1;\n', ''],
+  ['two stars at par - 2', 'Math.max(0, (parBolts as number) - 2)', 'Math.max(0, (parBolts as number) - 1)'],
+  ['three stars at par', 'if (hasPar && banked >= (threeStarBolts as number)) stars = 3;', ''],
+  ['stars need no breach', 'if (noBreach) {', 'if (true) {'],
+  ['chute-net saves count for stars', 'const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);', 'const banked = shiftResult.banks;'],
+  ['bad parBolts refused', '    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);\n', ''],
   // Retry (D6)
   ['retry restores hearts', 'run.hearts = start.hearts;', ''],
+  ['retry restores heart capacity', 'run.heartCapacity = start.heartCapacity;', ''],
   ['retry restores the wallet', 'run.wallet = start.wallet;', ''],
   ['retry restores the score', 'run.score = start.score;', ''],
   ['retry restores defenders', 'run.defenders = { ...start.defenders };', ''],
@@ -628,7 +668,7 @@ function firstMismatch(port, size) {
   return null;
 }
 
-test('[port] removing any engine or run rule from BeltSim.ts makes the comparison fail', { skip }, async (t) => {
+test('[port] removing any engine or run rule from BeltSim.ts makes the comparison fail', { skip: fullOnly }, async (t) => {
   const source = fs.readFileSync(fileURLToPath(PORT), 'utf8');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-engine-rule-'));
   const missed = [];
