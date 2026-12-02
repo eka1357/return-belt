@@ -223,12 +223,15 @@ when the obvious reverse would scrap them.
   changes par on every shift, and its cell matters: cells 1 and 2 are best on
   shifts 3 and 4, cells 4 and 5 on shift 5, so no cell is best everywhere.
 - The door plate never changes par: it only adds a heart, and no par breaches.
+  It buys safety, not bolts (decided Dec 2).
 
 `data/waves-b.json` holds a second variant of each shift (`shift-1b` …): the
 same raiders and bolt count on different beats, with the same par and the same
-results with the chute net and with the second riveter on each cell. Which
-variant a run plays is not decided yet; the run API plays whichever wave set it
-is given.
+results with the chute net and with the second riveter on each cell. A run
+plays one set throughout (decided Dec 2): the first run plays set A, each New
+run alternates between A and B, and Retry shift replays the shift from the same
+set, so a player can master it for stars. The run API plays whichever wave set
+it is given; the game chooses the set.
 The solver checks (par, bots, defenders, variants) run under `npm run test:full`;
 `npm test` checks the shifts' validity, threats and economy.
 [`[data] data/waves.json holds the five shifts: valid, accepted by createRun, threats as in the design brief`, `[data] data/waves.json: parBolts is the solver's par; par has no breach; no bot reaches par on shifts 2 to 5, where par needs a tap; "after riveter" reaches par on shift 1`, `[data] data/waves.json: par buys all three defenders by the shop after shift 4, and 60% of par buys one`, `[data] the second riveter and the chute net each change par on some shift, and no riveter cell is best on every shift`, `[data] each shift in data/waves-b.json is a second variant of the same shift in data/waves.json: same raiders and bolts, different beats, the same par with no defender, with the chute net and with the second riveter on each cell`]
