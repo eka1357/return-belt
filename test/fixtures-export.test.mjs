@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { FIXTURES_MD, FIXTURE_CASES, SPIKE_RULES, playCase, renderFixturesMarkdown, rulesIn } from '../src/sim/fixtures-export.mjs';
+import { FIXTURES_MD, FIXTURE_CASES, FIXTURE_W_ENTRIES, SPIKE_RULES, playCase, renderFixturesMarkdown, rulesIn } from '../src/sim/fixtures-export.mjs';
 import { ENCOUNTERS } from '../src/sim/encounters.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,6 +46,18 @@ test('[horizon] fixtures.md: A wins only with the tap on beat 2, B only with the
     const section = md.split(`### ${title}\n`)[1].split('\nEnd:')[0];
     assert.equal(section.split('\n').filter((l) => /^\| \d/.test(l)).length, state.beat + 1, title);
   }
+});
+
+test('[horizon] fixture W is frozen: its own entries, never read from data/waves.json', () => {
+  // Changing these entries changes a fixture that may already be checked in Studio.
+  assert.deepEqual(FIXTURE_W_ENTRIES, [
+    { id: 'S1-1', beat: 1, type: 'raider', hp: 2 },
+    { id: 'S1-2', beat: 4, type: 'bolt' },
+  ]);
+  assert.ok(Object.isFrozen(FIXTURE_W_ENTRIES) && FIXTURE_W_ENTRIES.every(Object.isFrozen));
+  // The generator does not read the wave data, so redesigning it cannot move W.
+  assert.doesNotMatch(read('src/sim/fixtures-export.mjs'), /waves\.json'|readFileSync\([^)]*waves/);
+  assert.match(read('spec/horizon/BeltSim.ts'), /\{ id: 'S1-1', beat: 1, type: 'raider', hp: 2 \},\s*\{ id: 'S1-2', beat: 4, type: 'bolt' \},/);
 });
 
 test('[horizon] the fixture cases show every rule the spike includes, and W is needed for the ones A and B never show', () => {

@@ -1,7 +1,8 @@
 # Stage 2 spike: scope
 
 Goal: a bare belt in Horizon Studio that reproduces fixtures A and B exactly on
-a phone, plus fixture W (the placeholder shift in `data/waves.json`), which is
+a phone, plus fixture W (a frozen copy of the placeholder shift `data/waves.json` had on
+2026-12-02; redesigning that file never changes it), which is
 there to exercise the rules A and B never touch. "Exactly" means every beat of `spec/horizon/fixtures.md` matches: belt
 direction, lever state, every item's cell, and the events and counters. Nothing
 else is in the spike. The rules are `spec/rules.md`; this file only picks the
@@ -61,8 +62,8 @@ belt and every scheduled drop has happened. Stop the timer there.
 - Shop and defenders (second riveter, chute net, door plate).
 - Hearts, run over, retries beyond the fixture restart, score carry-over.
 - Menus, title, hints, tutorial text, shift-end screens, stars and par.
-- Waves from `data/waves.json` beyond the placeholder shift (fixture W), and
-  the shift cap. The port (`BeltSim.ts`) already handles the cap and is tested
+- Waves from `data/waves.json` (fixture W is a frozen copy of one old shift, not
+  read from that file), and the shift cap. The port (`BeltSim.ts`) already handles the cap and is tested
   on it, but the spike never reaches it.
 - The drop countdown (R10).
 - Haptics, accessibility settings, safe-area layout rules from `spec/design.md`.

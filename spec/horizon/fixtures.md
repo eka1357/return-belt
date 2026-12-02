@@ -36,7 +36,7 @@ a pulse of 2 back beats then 2 forward rearm beats, 1 HP per riveter hit, one be
 
 Fixture A starts with a 1-HP raider on cell 4 and a bolt on cell 1.
 Fixture B starts with a 1-HP raider on cell 4 and a bolt in the loader that drops on cell 0 at the start of beat 3.
-Fixture W is the placeholder shift in `data/waves.json`: the belt starts empty, a 2-HP raider boards on cell 0 at the start of beat 1, and a bolt is due to drop on cell 0 at the start of beat 4. IDs are as the run API gives them: S1-1 is the raider, S1-2 the bolt.
+Fixture W is a frozen copy of the placeholder shift `data/waves.json` had on 2026-12-02 (later changes to that file do not affect it): the belt starts empty, a 2-HP raider boards on cell 0 at the start of beat 1, and a bolt is due to drop on cell 0 at the start of beat 4. IDs are as the run API gives them: S1-1 is the raider, S1-2 the bolt.
 
 ## Rules covered
 

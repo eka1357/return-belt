@@ -199,11 +199,13 @@ that reproduces fixture A beat for beat using only wave entries.
 end check) for the Horizon Studio spike. It must give the same beat log as the
 engine; a rule change here needs the same change there. `spec/horizon/fixtures.md`
 is generated from the engine (`node src/sim/fixtures-export.mjs`) and must be
-regenerated when an outcome changes. Its cases (fixtures A and B with a tap on
+regenerated when an outcome changes. Fixture W is a frozen copy of the
+placeholder shift `data/waves.json` had on 2026-12-02; it is not read from that
+file. Its cases (fixtures A and B with a tap on
 beat 1 and on beat 2, fixture W with taps on beats 2 and 3, fixture A with no
 tap) show every rule the spike includes, and removing any one of those rules
 from the port changes at least one case.
-[`[port] BeltSim.ts matches the JS engine beat by beat on fixtures A and B under every 10-beat tap schedule` and `[port] BeltSim.ts also matches on every other encounter and on capped wave shifts with raiders boarding and held drops`, both in `test/belt-sim-port.test.mjs` (skipped where Node cannot run TypeScript); `[port] every rule the spike includes changes at least one fixture table when it is removed from BeltSim.ts`; `[horizon] spec/horizon/fixtures.md is up to date with the engine (regenerate: node src/sim/fixtures-export.mjs)` and `[horizon] the fixture cases show every rule the spike includes, and W is needed for the ones A and B never show` in `test/fixtures-export.test.mjs`]
+[`[port] BeltSim.ts matches the JS engine beat by beat on fixtures A and B under every 10-beat tap schedule` and `[port] BeltSim.ts also matches on every other encounter and on capped wave shifts with raiders boarding and held drops`, both in `test/belt-sim-port.test.mjs` (skipped where Node cannot run TypeScript); `[port] every rule the spike includes changes at least one fixture table when it is removed from BeltSim.ts`; `[horizon] spec/horizon/fixtures.md is up to date with the engine (regenerate: node src/sim/fixtures-export.mjs)` , `[horizon] fixture W is frozen: its own entries, never read from data/waves.json` and `[horizon] the fixture cases show every rule the spike includes, and W is needed for the ones A and B never show` in `test/fixtures-export.test.mjs`]
 
 ## Config
 

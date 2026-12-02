@@ -386,7 +386,8 @@ export const FIXTURE_B: BeltSetup = {
 };
 
 /**
- * Fixture W: the placeholder shift in data/waves.json. The belt starts empty;
+ * Fixture W: a frozen copy of the placeholder shift data/waves.json had on
+ * 2026-12-02 (later changes to that file do not affect it). The belt starts empty;
  * a 2-HP raider (S1-1) boards on cell 0 on beat 1 and a bolt (S1-2) is due on
  * beat 4. With taps on beats 2 and 3 it shows the rules A and B never do: a
  * raider held at cell 0, an ignored tap, a drop held by a waiting raider, a

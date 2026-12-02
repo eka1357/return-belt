@@ -3,8 +3,9 @@
 //
 // Cases (FIXTURE_CASES):
 // - fixtures A and B, each with one tap on beat 1 and one on beat 2;
-// - fixture W, the placeholder shift in data/waves.json, with taps on beats 2
-//   and 3: the only existing case where a raider is held at cell 0, a raider is
+// - fixture W, a frozen copy of the placeholder shift data/waves.json had on
+//   2026-12-02 (it does not follow later changes to that file), with taps on
+//   beats 2 and 3: the only existing case where a raider is held at cell 0, a raider is
 //   hit arriving from the left, a tap is ignored and a drop is held;
 // - fixture A with no tap: needed for no rule (W also breaches), but it is the
 //   only case the spike can play before it has a Reverse button.
@@ -30,23 +31,26 @@ import { ENCOUNTERS } from './encounters.js';
 export const FIXTURES_MD = 'spec/horizon/fixtures.md';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Fixture W: the first shift of data/waves.json, entry IDs as the run API gives them (S1-1, ...). */
+/**
+ * Fixture W, frozen. Copied on 2026-12-02 from the placeholder shift then in
+ * data/waves.json ("placeholder-fixture-a"), with the entry IDs the run API
+ * gave it. It is the spike's own data: redesigning waves.json must never
+ * change a fixture that may already have been checked in Studio. The same
+ * entries are FIXTURE_W in spec/horizon/BeltSim.ts.
+ */
+export const FIXTURE_W_ENTRIES = Object.freeze([
+  Object.freeze({ id: 'S1-1', beat: 1, type: 'raider', hp: 2 }),
+  Object.freeze({ id: 'S1-2', beat: 4, type: 'bolt' }),
+]);
+
 export function fixtureW() {
-  const waves = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/waves.json'), 'utf8'));
-  const shift = waves.shifts[0];
-  return {
-    id: 'W',
-    raiders: [],
-    bolts: [],
-    loads: [],
-    entries: shift.entries.map((e, i) => ({ ...e, id: e.id || `S1-${i + 1}` })),
-  };
+  return { id: 'W', raiders: [], bolts: [], loads: [], entries: FIXTURE_W_ENTRIES.map((e) => ({ ...e })) };
 }
 
 const FIXTURE_NOTES = {
   A: 'Fixture A starts with a 1-HP raider on cell 4 and a bolt on cell 1.',
   B: 'Fixture B starts with a 1-HP raider on cell 4 and a bolt in the loader that drops on cell 0 at the start of beat 3.',
-  W: 'Fixture W is the placeholder shift in `data/waves.json`: the belt starts empty, a 2-HP raider boards on cell 0 at the start of beat 1, and a bolt is due to drop on cell 0 at the start of beat 4. IDs are as the run API gives them: S1-1 is the raider, S1-2 the bolt.',
+  W: 'Fixture W is a frozen copy of the placeholder shift `data/waves.json` had on 2026-12-02 (later changes to that file do not affect it): the belt starts empty, a 2-HP raider boards on cell 0 at the start of beat 1, and a bolt is due to drop on cell 0 at the start of beat 4. IDs are as the run API gives them: S1-1 is the raider, S1-2 the bolt.',
 };
 
 /** `label` is what the pass tables in spike-scope.md and prompts-spike.md use. */

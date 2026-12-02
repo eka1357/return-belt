@@ -130,14 +130,14 @@ function playAllCases(port) {
 }
 
 test('[port] every rule the spike includes changes at least one fixture table when it is removed from BeltSim.ts', { skip }, async (t) => {
-  const { FIXTURE_CASES, SPIKE_RULES, fixtureW } = await import('../src/sim/fixtures-export.mjs');
+  const { FIXTURE_CASES, SPIKE_RULES, FIXTURE_W_ENTRIES } = await import('../src/sim/fixtures-export.mjs');
   const port = await import(PORT);
   // The port's fixture cases are the ones fixtures.md is generated from.
   assert.deepEqual(
     port.FIXTURE_CASES.map((c) => [c.name, c.taps]),
     FIXTURE_CASES.map((c) => [c.fixture, c.taps]),
   );
-  assert.deepEqual(port.FIXTURE_W.entries, fixtureW().entries.map(({ id, beat, type, hp }) => ({ id, beat, type, ...(hp ? { hp } : {}) })));
+  assert.deepEqual(port.FIXTURE_W.entries, FIXTURE_W_ENTRIES.map((e) => ({ ...e })));
   // Every rule in fixtures.md's "Rules covered" table is removed below.
   assert.deepEqual(RULE_REMOVALS.map(([id]) => id).sort(), SPIKE_RULES.map(([id]) => id).sort());
 
