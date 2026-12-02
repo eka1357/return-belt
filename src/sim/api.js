@@ -11,7 +11,7 @@ import { resolveConfig } from './config.js';
 import { createIdAssigner, createInitialState, stepBeat as stepShiftBeat } from './engine.js';
 import { scheduleLength, validateWaves } from './waves.js';
 
-export { DEFAULT_CONFIG, resolveConfig } from './config.js';
+export { DEFAULT_CONFIG, OVERTIME_HP_CAP, resolveConfig } from './config.js';
 export { validateWaves } from './waves.js';
 
 /**
@@ -35,13 +35,16 @@ export { validateWaves } from './waves.js';
  * @property {number[]} [shopAfterShifts=[1,2,3,4]] Shift numbers (1-based) followed by a shop.
  * @property {number[]} [secondRiveterCells=[1,2,4,5]] Cells the second riveter may be placed on.
  * @property {DefenderCosts} [costs]         Prices in bolts.
+ * @property {number}   [overtimeHpBonus=1]  Overtime (P1, not built): HP added to every raider at run time, capped at OVERTIME_HP_CAP (5).
+ * @property {number}   [overtimeBeatMs=900] Overtime (P1, not built): beat length (presentation only).
  */
 
 /**
  * @typedef {object} DefenderCosts
  * @property {number} [secondRiveter=8]
  * @property {number} [chuteNet=5]
- * @property {number} [doorPlate=6]
+ * @property {number} [doorPlate=6]        First door plate.
+ * @property {number} [secondDoorPlate=9]  Second door plate.
  */
 
 /**
@@ -59,6 +62,7 @@ export { validateWaves } from './waves.js';
  * @typedef {object} WaveShift
  * @property {string} id
  * @property {string} [note]
+ * @property {number} [parBolts]         Bolts banked in the solver's best no-defender result (S1).
  * @property {WaveEntry[]} entries       Sorted by beat, strictly increasing.
  */
 
@@ -78,7 +82,7 @@ export { validateWaves } from './waves.js';
  * @typedef {object} Defenders
  * @property {number|null} secondRiveterCell  null until bought.
  * @property {boolean} chuteNet
- * @property {boolean} doorPlate
+ * @property {number} doorPlates             Door plates bought: 0, 1 or 2.
  */
 
 /**
@@ -94,6 +98,7 @@ export { validateWaves } from './waves.js';
  * @property {null|'survived'|'out_of_hearts'} result
  * @property {number} shiftNumber           1-based number of the current (or last) shift.
  * @property {number} hearts
+ * @property {number} heartCapacity         Max hearts this run: startingHearts + 1 per door plate, never above config.maxHearts.
  * @property {number} wallet                Bolts available to spend; carries over between shifts.
  * @property {number} score                 Total bolts banked this run (spending never lowers it).
  * @property {Defenders} defenders
@@ -132,6 +137,7 @@ export { validateWaves } from './waves.js';
 function snapshotRunValues(run) {
   return {
     hearts: run.hearts,
+    heartCapacity: run.heartCapacity,
     wallet: run.wallet,
     score: run.score,
     defenders: { ...run.defenders },
@@ -251,9 +257,10 @@ export function createRun(config, waves, seed) {
     result: null,
     shiftNumber: 1,
     hearts: cfg.startingHearts,
+    heartCapacity: cfg.startingHearts,
     wallet: 0,
     score: 0,
-    defenders: { secondRiveterCell: null, chuteNet: false, doorPlate: false },
+    defenders: { secondRiveterCell: null, chuteNet: false, doorPlates: 0 },
     shift: null,
     shiftStart: null,
     history: [],
@@ -332,8 +339,13 @@ export function evaluateShift(state) {
   return summarize(run);
 }
 
+// Door plates in buying order: the first costs costs.doorPlate, the second
+// costs.secondDoorPlate.
+const DOOR_PLATE_COSTS = ['doorPlate', 'secondDoorPlate'];
+
 /**
- * Buy a defender while the run is in the shop. Each defender can be bought once.
+ * Buy a defender while the run is in the shop. The second riveter and the
+ * chute net can be bought once; the door plate twice (D5).
  *
  * @param {RunState} state
  * @param {DefenderId} defender
@@ -347,10 +359,13 @@ export function buyDefender(state, defender, options = {}) {
   if (!['secondRiveter', 'chuteNet', 'doorPlate'].includes(defender)) {
     return { ok: false, reason: 'unknown_defender' };
   }
-  const owned =
-    defender === 'secondRiveter' ? run.defenders.secondRiveterCell !== null : run.defenders[defender];
+  let owned;
+  if (defender === 'secondRiveter') owned = run.defenders.secondRiveterCell !== null;
+  else if (defender === 'doorPlate') owned = run.defenders.doorPlates >= DOOR_PLATE_COSTS.length;
+  else owned = run.defenders[defender];
   if (owned) return { ok: false, reason: 'already_owned' };
-  const cost = cfg.costs[defender];
+  const cost =
+    defender === 'doorPlate' ? cfg.costs[DOOR_PLATE_COSTS[run.defenders.doorPlates]] : cfg.costs[defender];
   if (run.wallet < cost) return { ok: false, reason: 'not_enough_bolts' };
 
   if (defender === 'secondRiveter') {
@@ -360,9 +375,11 @@ export function buyDefender(state, defender, options = {}) {
     }
     run.defenders.secondRiveterCell = cell;
   } else if (defender === 'doorPlate') {
-    if (run.hearts >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };
-    run.defenders.doorPlate = true;
-    run.hearts = Math.min(cfg.maxHearts, run.hearts + 1);
+    // +1 max heart and +1 current heart, never above maxHearts.
+    if (run.heartCapacity >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };
+    run.defenders.doorPlates += 1;
+    run.heartCapacity += 1;
+    run.hearts = Math.min(run.heartCapacity, run.hearts + 1);
   } else {
     run.defenders.chuteNet = true;
   }
@@ -395,6 +412,7 @@ export function retryShift(state) {
   const run = state;
   const start = run.shiftStart;
   run.hearts = start.hearts;
+  run.heartCapacity = start.heartCapacity;
   run.wallet = start.wallet;
   run.score = start.score;
   run.defenders = { ...start.defenders };
@@ -402,4 +420,43 @@ export function retryShift(state) {
   run.result = null;
   beginShift(run);
   return run;
+}
+
+/**
+ * @typedef {object} StarResult
+ * @property {0|1|2|3} stars
+ * @property {number} banked              Bolts banked this shift, chute-net saves included.
+ * @property {boolean} noBreach
+ * @property {number|null} parBolts
+ * @property {number|null} twoStarBolts   Bolts needed for 2 stars (par - 2, at least 0); null with no par.
+ * @property {number|null} threeStarBolts Bolts needed for 3 stars (par); null with no par.
+ */
+
+/**
+ * Stars for one shift (S1). 1 star: no breach. 2 stars: no breach and at least
+ * parBolts - 2 bolts banked. 3 stars: no breach and at least parBolts banked.
+ * Chute-net saves count as banked. With no par (null or undefined) only the
+ * first star can be earned. The thresholds are returned so the shift-end screen
+ * can show what each star needs.
+ *
+ * @param {ShiftSummary} shiftResult  From runShift, evaluateShift or history.
+ * @param {number|null} [parBolts]    The shift's parBolts from the waves.
+ * @returns {StarResult}
+ */
+export function evaluateStars(shiftResult, parBolts) {
+  const hasPar = parBolts !== null && parBolts !== undefined;
+  if (hasPar && (!Number.isInteger(parBolts) || parBolts < 0)) {
+    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);
+  }
+  const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);
+  const noBreach = shiftResult.breaches === 0;
+  const twoStarBolts = hasPar ? Math.max(0, parBolts - 2) : null;
+  const threeStarBolts = hasPar ? parBolts : null;
+  let stars = 0;
+  if (noBreach) {
+    stars = 1;
+    if (hasPar && banked >= twoStarBolts) stars = 2;
+    if (hasPar && banked >= threeStarBolts) stars = 3;
+  }
+  return { stars, banked, noBreach, parBolts: hasPar ? parBolts : null, twoStarBolts, threeStarBolts };
 }
