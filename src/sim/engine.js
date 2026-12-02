@@ -104,8 +104,9 @@ export function createInitialState(encounter, options = {}) {
 // result; `nextDropIfTapped` is the same with a tap on the next beat (an armed
 // reverse). Both are recomputed after every beat and carried on snapshots, so
 // the live state and a snapshot always give the same countdown. A breach that
-// would stop the shift (stopOnBreach) does not end the projection, and legacy
-// shifts with no cap stop after PROJECTION_LIMIT beats.
+// would stop the shift (stopOnBreach) does not end the projection. A shift with
+// a cap is projected all the way to it; a legacy shift with no cap stops
+// PROJECTION_LIMIT beats after the entry's own beat.
 const PROJECTION_LIMIT = 1000;
 
 function projectDrop(state, tapFirstBeat) {
@@ -117,7 +118,10 @@ function projectDrop(state, tapFirstBeat) {
   copy.stopOnBreach = false;
   const entry = copy.scheduledLoads.find((l) => l.id === target.id);
   let tap = tapFirstBeat;
-  for (let i = 0; i < PROJECTION_LIMIT && !copy.finished; i++) {
+  // Run to the cap when there is one; an uncapped (legacy) shift stops
+  // PROJECTION_LIMIT beats after the entry's own beat.
+  const lastBeat = state.capBeat ?? Math.max(state.beat, target.beat) + PROJECTION_LIMIT;
+  while (!copy.finished && copy.beat < lastBeat) {
     stepBeat(copy, tap);
     tap = false;
     if (entry.loaded) {

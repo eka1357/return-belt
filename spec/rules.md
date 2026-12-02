@@ -89,16 +89,21 @@ running plays out as committed. The countdown shows the beat that entry drops
 on, or nothing if it doesn't drop by the cap.
 - **Armed reverse:** `getNextLoadInfo(state, { armedTap: true })` gives the
   same projection with a tap on the next beat.
-- **Earliest beat:** taps only add backward beats, which keep raiders on or
-  bring them back to the loader cell (R8, R11). So the no-tap projection is
-  also the earliest beat any tap sequence can drop the entry.
+- **Earliest beat:** in committed mode, taps only add backward beats, which
+  keep raiders on or bring them back to the loader cell (R8, R11). So the
+  no-tap projection is also the earliest beat any tap sequence can drop the
+  entry. In the `free_toggle` diagnostic mode a tap can turn the belt forward.
+  With the hold forced on there, a tap can release a held drop sooner than
+  the countdown shows; the countdown is still the no-tap projection.
+- **Distance:** a shift with a cap is projected all the way to the cap, however
+  far away the entry is.
 - **Breaches:** a breach that would stop the shift (`stopOnBreach`) does not end
   the projection.
 - **Snapshots:** both projections are recomputed after every beat and carried
   on `cloneSnapshot`, so the live state and a snapshot always agree.
 - **Nothing shown:** once the shift has ended, or when the entry expired at the
   cap.
-[`[R10] the countdown never shows an entry that expired at the cap or can no longer drop before it`, `[R10] the countdown does not advertise a drop the waiting raider makes impossible before the cap`, `[R10] the countdown accounts for a running pulse that carries a raider back onto the loader`, `[R10] the countdown is exact on every small wave: the promised beat is the earliest any tap sequence can drop the entry, or nothing if none can`]
+[`[R10] the countdown never shows an entry that expired at the cap or can no longer drop before it`, `[R10] the countdown does not advertise a drop the waiting raider makes impossible before the cap`, `[R10] the countdown accounts for a running pulse that carries a raider back onto the loader`, `[R10] the countdown is exact on every small wave: the promised beat is the earliest any tap sequence can drop the entry, or nothing if none can`, `[R10] the countdown runs forward all the way to the cap, however far away the entry is`, `[R10] in free_toggle with the hold forced on, the countdown is still the no-tap projection (a tap there can release a drop sooner)`]
 
 **R13. Runs.** A run starts with `startingHearts` (3) hearts, an empty wallet and
 score 0, and plays `shiftCount` (5) shifts in order. The wallet (unspent bolts)

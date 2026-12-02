@@ -725,3 +725,28 @@ test('[R14] a bolt saved by the chute net counts as banked: a cleared shift whos
   const bare = play(false).outcome;
   assert.deepEqual([bare.allBoltsBanked, bare.win], [false, false]);
 });
+
+// ---------- found by the adversarial pass before pushing ----------
+
+test('[R10] the countdown runs forward all the way to the cap, however far away the entry is', () => {
+  const s = createInitialState({ entries: [{ beat: 1001, type: 'bolt' }] }, { capBeat: 1021 });
+  assert.deepEqual(getNextLoadInfo(s), { id: 'E1', type: 'bolt', beat: 1001, beatsUntil: 1001 });
+  assert.deepEqual(getNextLoadInfo(s, { armedTap: true }), { id: 'E1', type: 'bolt', beat: 1001, beatsUntil: 1001 });
+  const run = api.createRun({ shiftCount: 1 }, wavesOf(shiftOf(bolts(1500))), 1);
+  assert.equal(getNextLoadInfo(run.shift).beatsUntil, 1500);
+  api.runShift(run, []);
+  assert.deepEqual([run.shift.endReason, run.shift.bolts[0].loadedOnBeat], ['cleared', 1500]);
+});
+
+test('[R10] in free_toggle with the hold forced on, the countdown is still the no-tap projection (a tap there can release a drop sooner)', () => {
+  const enc = { entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 3, type: 'bolt' }] };
+  const s = createInitialState(enc, { mode: 'free_toggle', holdDropsWhileRaiderWaits: true, capBeat: 10 });
+  stepBeat(s, true); // belt now runs backward; the raider waits on cell 0
+  // With no new taps the belt keeps running backward and the bolt never drops.
+  assert.equal(getNextLoadInfo(s), null);
+  // A tap turns the belt forward: the raider leaves on beat 2 and the bolt drops on beat 3.
+  assert.deepEqual(getNextLoadInfo(s, { armedTap: true }), { id: 'E2', type: 'bolt', beat: 3, beatsUntil: 2 });
+  const tapped = stepBeat(structuredClone({ ...s, beatLog: [] }), true);
+  stepBeat(tapped, false);
+  assert.equal(tapped.bolts[0].loadedOnBeat, 3);
+});
