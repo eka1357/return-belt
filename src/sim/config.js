@@ -23,9 +23,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   // The door plate can be bought twice: the first costs doorPlate, the second
   // secondDoorPlate.
   costs: Object.freeze({ secondRiveter: 8, chuteNet: 3, doorPlate: 6, secondDoorPlate: 9 }),
-  // Overtime (P1, not built yet): after shift 5 the same shifts replay with
-  // every raider at +overtimeHpBonus HP (never above OVERTIME_HP_CAP) and a
-  // beat of overtimeBeatMs. Wave data keeps raiders at 2 to 4 HP.
+  // Overtime (off until the UI turns it on): after the last shift the run goes
+  // on through laps of the same shifts, a shop after every shift. Lap k adds
+  // k x overtimeHpBonus HP to every raider (never above OVERTIME_HP_CAP) and
+  // uses a beat of overtimeBeatMs. Wave data keeps raiders at 2 to 4 HP.
+  overtime: false,
   overtimeHpBonus: 1,
   overtimeBeatMs: 900,
 });
@@ -59,6 +61,7 @@ export function resolveConfig(overrides = {}) {
   ]) {
     if (!isNonNegInt(cfg[key])) errors.push(`${key} must be a non-negative integer`);
   }
+  if (typeof cfg.overtime !== 'boolean') errors.push('overtime must be true or false');
   for (const [key, v] of Object.entries(cfg.costs)) {
     if (!isNonNegInt(v)) errors.push(`costs.${key} must be a non-negative integer`);
   }

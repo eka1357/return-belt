@@ -131,6 +131,7 @@ test('[config] defaults are the prototype values and every constant is overridab
     shopAfterShifts: [1, 2, 3, 4],
     secondRiveterCells: [1, 2, 4, 5],
     costs: { secondRiveter: 8, chuteNet: 3, doorPlate: 6, secondDoorPlate: 9 },
+    overtime: false,
     overtimeHpBonus: 1,
     overtimeBeatMs: 900,
   });

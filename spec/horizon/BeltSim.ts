@@ -81,8 +81,9 @@ export interface BeltConfig {
   shopAfterShifts: number[]; // shift numbers (1-based) followed by a shop
   secondRiveterCells: number[]; // where the second riveter may go
   costs: DefenderCosts; // prices in bolts
-  overtimeHpBonus: number; // Overtime (P1, not built): HP added to every raider, never above OVERTIME_HP_CAP
-  overtimeBeatMs: number; // Overtime (P1, not built): beat length, presentation only
+  overtime: boolean; // Overtime: after the last shift, endless laps of the wave set (off by default)
+  overtimeHpBonus: number; // Overtime: HP added to every raider per lap, never above OVERTIME_HP_CAP
+  overtimeBeatMs: number; // Overtime: beat length of overtime shifts, presentation only
 }
 
 /** Overtime raises raider HP at run time, but never above this. */
@@ -105,6 +106,7 @@ export const DEFAULT_BELT_CONFIG: BeltConfig = {
   shopAfterShifts: [1, 2, 3, 4],
   secondRiveterCells: [1, 2, 4, 5],
   costs: { secondRiveter: 8, chuteNet: 3, doorPlate: 6, secondDoorPlate: 9 },
+  overtime: false,
   overtimeHpBonus: 1,
   overtimeBeatMs: 900,
 };
@@ -126,6 +128,7 @@ export interface ConfigOverrides {
   shopAfterShifts?: number[];
   secondRiveterCells?: number[];
   costs?: Partial<DefenderCosts>;
+  overtime?: boolean;
   overtimeHpBonus?: number;
   overtimeBeatMs?: number;
 }
@@ -156,6 +159,7 @@ export function resolveConfig(overrides: ConfigOverrides = {}): BeltConfig {
     shopAfterShifts: pick('shopAfterShifts').slice(),
     secondRiveterCells: pick('secondRiveterCells').slice(),
     costs: { ...d.costs, ...(overrides.costs || {}) },
+    overtime: pick('overtime'),
     overtimeHpBonus: pick('overtimeHpBonus'),
     overtimeBeatMs: pick('overtimeBeatMs'),
   };
@@ -168,6 +172,7 @@ export function resolveConfig(overrides: ConfigOverrides = {}): BeltConfig {
   for (const key of intKeys) {
     if (!isNonNegInt((cfg as any)[key])) errors.push(`${key} must be a non-negative integer`);
   }
+  if (typeof cfg.overtime !== 'boolean') errors.push('overtime must be true or false');
   for (const key of Object.keys(cfg.costs)) {
     if (!isNonNegInt((cfg.costs as any)[key])) errors.push(`costs.${key} must be a non-negative integer`);
   }
@@ -282,6 +287,8 @@ export interface BeltState {
   chuteNetBanks: number; // 0 or 1, set at the end of a run's shift
   shiftNumber: number | null; // in a run: 1-based shift number
   shiftId: string | null;
+  lap: number; // in a run: 0 for the regular shifts, k for the k-th Overtime lap
+  overtime: boolean; // in a run: lap > 0
 }
 
 /** What one beat did. Mirrors one entry of the JS engine's beatLog. */
@@ -416,6 +423,8 @@ export function createBelt(setup: BeltSetup): BeltState {
     chuteNetBanks: 0,
     shiftNumber: null,
     shiftId: null,
+    lap: 0,
+    overtime: false,
   };
   updateDropProjection(state);
   return state;
@@ -942,6 +951,8 @@ export interface RunValues {
 export interface ShiftSummary {
   shiftNumber: number;
   shiftId: string;
+  lap: number;
+  overtime: boolean;
   ended: boolean;
   endReason: EndReason | null;
   beats: number;
@@ -988,23 +999,57 @@ function riveterCellsFor(config: BeltConfig, defenders: Defenders): number[] {
   return cells.sort((a, b) => a - b);
 }
 
+interface ShiftPlace {
+  lap: number; // 0 for the regular shifts, k for the k-th Overtime lap
+  overtime: boolean;
+  waveShiftNumber: number; // which shift of the wave set it plays
+  hpBonus: number; // lap x overtimeHpBonus
+}
+
+/** Where a shift number falls in a run (Overtime laps replay the wave set). */
+function shiftPlace(config: BeltConfig, shiftNumber: number): ShiftPlace {
+  const count = config.shiftCount;
+  const lap = Math.floor((shiftNumber - 1) / count);
+  return { lap, overtime: lap > 0, waveShiftNumber: ((shiftNumber - 1) % count) + 1, hpBonus: lap * config.overtimeHpBonus };
+}
+
+/** A raider's HP with an Overtime bonus: never above OVERTIME_HP_CAP, never lowered. */
+function boostedHp(hp: number, bonus: number): number {
+  return bonus > 0 ? Math.max(hp, Math.min(OVERTIME_HP_CAP, hp + bonus)) : hp;
+}
+
+function checkShiftNumber(run: RunState, shiftNumber: number): void {
+  const count = run.config.shiftCount;
+  const overtime = run.config.overtime;
+  const ok = typeof shiftNumber === 'number' && Number.isInteger(shiftNumber) && shiftNumber >= 1 && (overtime || shiftNumber <= count);
+  if (!ok) {
+    const range = overtime ? 'an integer from 1 up (Overtime is on)' : `an integer from 1 to ${count}`;
+    throw new RangeError(`shiftNumber must be ${range}, not ${String(shiftNumber)}`);
+  }
+}
+
 function buildShiftState(run: RunState): BeltState {
   const n = run.shiftNumber;
-  const shift = run.waves.shifts[n - 1];
+  const place = shiftPlace(run.config, n);
+  const shift = run.waves.shifts[place.waveShiftNumber - 1];
   // Generated IDs ("S<shift>-<index>") skip any ID the wave already uses.
   const idFor = createIdAssigner(shift.entries.map((e) => e.id));
   const entries = shift.entries.map((e, i) => {
     const entry: { id: string; beat: number; type: 'bolt' | 'raider'; hp?: number } = { id: idFor(e.id, `S${n}-`, i), beat: e.beat, type: e.type };
-    if (e.type === 'raider') entry.hp = e.hp;
+    if (e.type === 'raider') entry.hp = boostedHp(e.hp as number, place.hpBonus);
     return entry;
   });
+  const shiftConfig = { ...copyConfig(run.config), riveterCells: riveterCellsFor(run.config, run.defenders) };
+  if (place.overtime) shiftConfig.beatMs = run.config.overtimeBeatMs;
   const state = createBelt({
     entries,
-    config: { ...copyConfig(run.config), riveterCells: riveterCellsFor(run.config, run.defenders) },
+    config: shiftConfig,
     capBeat: scheduleLength(shift) + run.config.capExtraBeats,
   });
   state.shiftNumber = n;
   state.shiftId = shift.id;
+  state.lap = place.lap;
+  state.overtime = place.overtime;
   state.chuteNetBanks = 0;
   return state;
 }
@@ -1020,6 +1065,8 @@ function summarize(run: RunState): ShiftSummary {
   return {
     shiftNumber: s.shiftNumber === null ? run.shiftNumber : s.shiftNumber,
     shiftId: s.shiftId === null ? '' : s.shiftId,
+    lap: s.lap,
+    overtime: s.overtime,
     ended: s.finished,
     endReason: s.endReason,
     beats: s.beat,
@@ -1056,9 +1103,12 @@ function finishShift(run: RunState): void {
   if (run.hearts === 0) {
     run.phase = 'over';
     run.result = 'out_of_hearts';
-  } else if (run.shiftNumber >= run.config.shiftCount) {
+  } else if (run.shiftNumber >= run.config.shiftCount && !run.config.overtime) {
     run.phase = 'over';
     run.result = 'survived';
+  } else if (run.shiftNumber >= run.config.shiftCount) {
+    // Overtime: a shop after the last regular shift and after every overtime shift.
+    run.phase = 'shop';
   } else if (run.config.shopAfterShifts.indexOf(run.shiftNumber) !== -1) {
     run.phase = 'shop';
   } else {
@@ -1214,18 +1264,45 @@ export interface ShiftPreview {
 
 /** What a shift holds, from the run's own waves. Pure. Throws RangeError for a bad shift number. */
 export function getShiftPreview(run: RunState, shiftNumber: number): ShiftPreview {
-  const shifts = run.waves.shifts;
-  if (typeof shiftNumber !== 'number' || !Number.isInteger(shiftNumber) || shiftNumber < 1 || shiftNumber > shifts.length) {
-    throw new RangeError(`shiftNumber must be an integer from 1 to ${shifts.length}, not ${String(shiftNumber)}`);
-  }
-  const shift = shifts[shiftNumber - 1];
+  checkShiftNumber(run, shiftNumber);
+  const place = shiftPlace(run.config, shiftNumber);
+  const shift = run.waves.shifts[place.waveShiftNumber - 1];
   const raiders: number[] = [];
   let bolts = 0;
   for (const e of shift.entries) {
-    if (e.type === 'raider') raiders.push(e.hp as number);
+    if (e.type === 'raider') raiders.push(boostedHp(e.hp as number, place.hpBonus));
     else bolts += 1;
   }
   return { shiftNumber, raiders, bolts, tip: shift.tip === undefined ? null : shift.tip };
+}
+
+export interface ShiftInfo {
+  shiftNumber: number;
+  lap: number; // 0 for the regular shifts, k for the k-th Overtime lap
+  overtime: boolean;
+  overtimeShiftNumber: number | null; // 1, 2, ... from the first overtime shift; null otherwise
+  waveShiftNumber: number; // which shift of the wave set it plays
+  hpBonus: number; // lap x overtimeHpBonus (HP stays at most OVERTIME_HP_CAP)
+  beatMs: number; // beatMs, or overtimeBeatMs in Overtime
+  parBolts: number | null; // null in Overtime (no par, no stars) or without one
+}
+
+/** Where a shift falls in the run, for the HUD. Pure; defaults to the current shift. */
+export function getShiftInfo(run: RunState, shiftNumber: number = run.shiftNumber): ShiftInfo {
+  checkShiftNumber(run, shiftNumber);
+  const cfg = run.config;
+  const place = shiftPlace(cfg, shiftNumber);
+  const par = run.waves.shifts[place.waveShiftNumber - 1].parBolts;
+  return {
+    shiftNumber,
+    lap: place.lap,
+    overtime: place.overtime,
+    overtimeShiftNumber: place.overtime ? shiftNumber - cfg.shiftCount : null,
+    waveShiftNumber: place.waveShiftNumber,
+    hpBonus: place.hpBonus,
+    beatMs: place.overtime ? cfg.overtimeBeatMs : cfg.beatMs,
+    parBolts: place.overtime || par === undefined ? null : par,
+  };
 }
 
 /** Leave the shop and start the next shift. */
@@ -1259,6 +1336,7 @@ export interface StarResult {
   parBolts: number | null;
   twoStarBolts: number | null; // bolts needed for 2 stars (par - 2, at least 0); null with no par
   threeStarBolts: number | null; // bolts needed for 3 stars (par); null with no par
+  overtime?: true; // set only for an overtime shift, which has no par and no stars
 }
 
 /**
@@ -1268,6 +1346,11 @@ export interface StarResult {
  * first star can be earned. Throws RangeError for a bad parBolts, like api.js.
  */
 export function evaluateStars(shiftResult: ShiftSummary, parBolts?: number | null): StarResult {
+  if (shiftResult.overtime) {
+    // Overtime shifts have no par and no stars.
+    const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);
+    return { stars: 0, banked, noBreach: shiftResult.breaches === 0, parBolts: null, twoStarBolts: null, threeStarBolts: null, overtime: true };
+  }
   const hasPar = parBolts !== null && parBolts !== undefined;
   if (hasPar && (!Number.isInteger(parBolts) || (parBolts as number) < 0)) {
     throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);

@@ -115,7 +115,7 @@ function sameRun(port, js, ts, where) {
   const summaryJs = api.evaluateShift(js);
   same(summaryView(port.evaluateShift(ts)), summaryView(summaryJs), () => `${where()}: evaluateShift`);
   // Stars for this shift: with its own parBolts, with no par, and with good and bad values.
-  const own = js.waves.shifts[js.shiftNumber - 1].parBolts;
+  const own = api.getShiftInfo(js).parBolts; // null in Overtime
   for (const par of [own, undefined, null, 0, 1, 2, 3, 5, -1, 1.5]) {
     const [a, b] = sameCall(() => api.evaluateStars(summaryJs, par), () => port.evaluateStars(port.evaluateShift(ts), par), () => `${where()}: evaluateStars(${par})`);
     if (a) same(b, a, () => `${where()}: evaluateStars(${par}) value`);
@@ -293,6 +293,8 @@ const RUN_CONFIGS = [
     { costs: { secondRiveter: 2, chuteNet: 1, doorPlate: 1, secondDoorPlate: 2 }, startingHearts: 2, maxHearts: 3, shopAfterShifts: [1, 3, 4], secondRiveterCells: [1, 2, 3, 4, 5] }],
   ['hearts start full, cap 1 beat after the schedule', { costs: { secondRiveter: 1, chuteNet: 1, doorPlate: 0, secondDoorPlate: 0 }, startingHearts: 3, maxHearts: 3, capExtraBeats: 1 }],
   ['two cheap door plates, 1 of 5 hearts', { costs: { secondRiveter: 3, chuteNet: 2, doorPlate: 1, secondDoorPlate: 2 }, startingHearts: 1, maxHearts: 5 }],
+  // Overtime: laps of TEST_WAVES until hearts run out; +2 HP a lap so runs end.
+  ['Overtime, 2 hearts, +2 HP a lap, cheap shop', { overtime: true, overtimeHpBonus: 2, overtimeBeatMs: 700, startingHearts: 2, costs: { secondRiveter: 2, chuteNet: 1, doorPlate: 2, secondDoorPlate: 3 } }],
 ];
 const DEFENDER_CHOICES = ['secondRiveter', 'chuteNet', 'doorPlate', 'doorPlate', 'laser'];
 
@@ -308,6 +310,7 @@ function runSuite(port, size, stats = {}) {
   let retries = 0;
   let purchases = 0;
   let moves = 0;
+  let overtimeShifts = 0;
   for (let r = 0; runs < size.runMin || shiftPlays < size.runShiftPlays; r++) {
     const rnd = mulberry32(9000 + r);
     // Second-riveter buys for moving, moves and previews draw from their own stream.
@@ -370,9 +373,16 @@ function runSuite(port, size, stats = {}) {
           same(y, x, () => `${at()}: move ${id} ${JSON.stringify(options)}`);
           if (x.ok) moves++;
         }
-        for (const n of [js.shiftNumber + 1, Math.floor(mrnd() * 8) - 1]) {
+        for (const n of [js.shiftNumber + 1, Math.floor(mrnd() * 18) - 1]) {
           const [x, y] = sameCall(() => api.getShiftPreview(js, n), () => port.getShiftPreview(ts, n), () => `${at()}: preview ${n}`);
           if (x) same(y, x, () => `${at()}: preview ${n}`);
+          const [i, j] = sameCall(() => api.getShiftInfo(js, n), () => port.getShiftInfo(ts, n), () => `${at()}: shift info ${n}`);
+          if (i) same(j, i, () => `${at()}: shift info ${n}`);
+        }
+        same(port.getShiftInfo(ts), api.getShiftInfo(js), () => `${at()}: shift info, current`);
+        if (js.history.length) {
+          const last = js.history[js.history.length - 1];
+          same(port.evaluateStars(ts.history[ts.history.length - 1], 2), api.evaluateStars(last, 2), () => `${at()}: stars of the last shift (par 2)`);
         }
         if (retriesLeft > 0 && rnd() < 0.1) {
           retriesLeft--;
@@ -397,9 +407,10 @@ function runSuite(port, size, stats = {}) {
       sameRun(port, js, ts, at);
     }
     assert.equal(js.phase, 'over', `${name}: ends`);
+    overtimeShifts += js.history.filter((h) => h.overtime).length;
     runs++;
   }
-  Object.assign(stats, { runs, shiftPlays, retries, purchases, moves });
+  Object.assign(stats, { runs, shiftPlays, retries, purchases, moves, overtimeShifts });
   return stats;
 }
 
@@ -424,7 +435,7 @@ const CONFIGS = [
   {}, { cellCount: 8 }, { cellCount: 8, doorCell: 7, secondRiveterCells: [1, 2, 4, 5, 6] }, { loaderCell: 1 }, { reverseBeats: 0 },
   { reverseBeats: 3, rearmBeats: 0 }, { startingHearts: 6 }, { riveterCells: [0] }, { secondRiveterCells: [6, 2.5] },
   { costs: { chuteNet: -1 } }, { beatMs: 1.5 }, { maxHearts: 'x' }, { capExtraBeats: -2, shiftCount: 0.5 },
-  { overtimeHpBonus: -1 }, { overtimeBeatMs: 2.5 }, { overtimeHpBonus: 3, overtimeBeatMs: 600 }, { costs: { secondDoorPlate: -3 } }, { costs: { secondDoorPlate: 4, laser: 'x' } },
+  { overtimeHpBonus: -1 }, { overtimeBeatMs: 2.5 }, { overtime: 1 }, { overtime: 'yes' }, { overtime: null }, { overtime: true }, { overtime: false, overtimeHpBonus: 0 }, { overtimeHpBonus: 3, overtimeBeatMs: 600 }, { costs: { secondDoorPlate: -3 } }, { costs: { secondDoorPlate: 4, laser: 'x' } },
 ];
 const SETUPS = [
   { raiders: [{ pos: 4, hp: 1 }, { id: 'R1', pos: 2, hp: 2 }], bolts: [{ pos: 1 }, { pos: 2 }], loads: [{ beat: 3 }], entries: [{ beat: 2, type: 'raider', hp: 3 }, { beat: 3, type: 'bolt', id: 'L1' }] },
@@ -481,6 +492,54 @@ test('[port] BeltSim.ts matches the run API on whole runs over a five-shift test
   const stats = runSuite(port, SIZE);
   t.diagnostic(JSON.stringify(stats));
   assert.ok(stats.shiftPlays >= SIZE.runShiftPlays && stats.retries > 0 && stats.purchases > 0, JSON.stringify(stats));
+});
+
+// Overtime runs on the real shifts: the "after riveter" player, buying and moving
+// in every shop, beat by beat through the laps until hearts run out or 30 shifts.
+const afterRiveterTap = (run) => () => run.shift.phase === 'ready' && run.shift.raiders.some((r) => r.status === 'alive' && r.pos === r.prevPos + 1 && run.shift.config.riveterCells.includes(r.prevPos));
+const OVERTIME_RUNS = [
+  ['Overtime, defaults', { overtime: true }, ['chuteNet', 'secondRiveter', 'doorPlate']],
+  ['Overtime, +2 HP a lap, 1 heart, no shops before shift 5', { overtime: true, overtimeHpBonus: 2, startingHearts: 1, shopAfterShifts: [] }, ['secondRiveter', 'chuteNet']],
+  ['Overtime, no HP bonus, cheap shop', { overtime: true, overtimeHpBonus: 0, costs: { secondRiveter: 1, chuteNet: 1, doorPlate: 1, secondDoorPlate: 1 } }, ['doorPlate', 'secondRiveter', 'doorPlate', 'chuteNet']],
+  ['Overtime, buys nothing, stops tapping in Overtime: hearts run out in lap 1', { overtime: true }, [], 'idle in overtime'],
+];
+
+export function overtimeSuite(port, stats = {}) {
+  for (const [name, cfg, buys, idle] of OVERTIME_RUNS) {
+    const js = api.createRun(cfg, WAVES_JSON, 5);
+    const ts = port.createRun(cfg, WAVES_JSON, 5);
+    let cell = 4;
+    let shifts = 0;
+    while (js.phase !== 'over' && shifts < 30) {
+      const at = () => `${name}, shift ${js.shiftNumber} (${js.phase})`;
+      if (js.phase === 'shop') {
+        for (const id of buys) {
+          const [x, y] = sameCall(() => api.buyDefender(js, id, { cell }), () => port.buyDefender(ts, id, { cell }), () => `${at()}: buy ${id}`);
+          same(y, x, () => `${at()}: buy ${id}`);
+        }
+        cell = cell === 4 ? 2 : 4;
+        const [x, y] = sameCall(() => api.moveDefender(js, 'secondRiveter', { cell }), () => port.moveDefender(ts, 'secondRiveter', { cell }), () => `${at()}: move`);
+        same(y, x, () => `${at()}: move`);
+        same(port.getShiftPreview(ts, js.shiftNumber + 1), api.getShiftPreview(js, js.shiftNumber + 1), () => `${at()}: preview`);
+        sameCall(() => api.startNextShift(js), () => port.startNextShift(ts), at);
+      }
+      same(port.getShiftInfo(ts), api.getShiftInfo(js), () => `${at()}: shift info`);
+      same(ts.shift.config.beatMs, js.shift.config.beatMs, () => `${at()}: the shift's beatMs`);
+      driveShift(port, js, ts, idle && js.shift.overtime ? () => false : afterRiveterTap(js), at);
+      shifts++;
+      const last = js.history[js.history.length - 1];
+      same(port.evaluateStars(ts.history[ts.history.length - 1], 3), api.evaluateStars(last, 3), () => `${at()}: stars`);
+    }
+    stats[name] = { over: js.phase === 'over', shifts, overtimeShifts: js.history.filter((h) => h.overtime).length, lastLap: js.history[js.history.length - 1].lap, score: js.score };
+  }
+  return stats;
+}
+
+test('[port] BeltSim.ts matches the run API through Overtime: laps of data/waves.json with boosted raiders, a shop after every shift, no stars', { skip }, async (t) => {
+  const stats = overtimeSuite(await import(PORT));
+  t.diagnostic(JSON.stringify(stats));
+  for (const v of Object.values(stats)) assert.ok(v.overtimeShifts > 0, 'each run reaches Overtime');
+  assert.ok(Object.values(stats).some((v) => v.over), 'some run ends in Overtime');
 });
 
 test('[port] BeltSim.ts validates config, waves and IDs exactly like the JS engine', { skip }, async () => {
@@ -681,7 +740,7 @@ export const ENGINE_RULES = [
   ['two stars at par - 2', 'Math.max(0, (parBolts as number) - 2)', 'Math.max(0, (parBolts as number) - 1)'],
   ['three stars at par', 'if (hasPar && banked >= (threeStarBolts as number)) stars = 3;', ''],
   ['stars need no breach', 'if (noBreach) {', 'if (true) {'],
-  ['chute-net saves count for stars', 'const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);', 'const banked = shiftResult.banks;'],
+  ['chute-net saves count for stars', '  const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);\n  const noBreach', '  const banked = shiftResult.banks;\n  const noBreach'],
   ['bad parBolts refused', '    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);\n', ''],
   ['tips are one line', "    } else if (/[\\r\\n]/.test(shift.tip as string)) {\n      errors.push(`${at}.tip must be one line (no line breaks)`);\n    }", '    }'],
   // Retry (D6)
@@ -699,10 +758,23 @@ export const ENGINE_RULES = [
   ['moves not onto a fixed riveter', "cfg.secondRiveterCells.indexOf(cell) === -1 || cfg.riveterCells.indexOf(cell) !== -1) {\n    return { ok: false, reason: 'invalid_cell' };\n  }\n  run.defenders.secondRiveterCell = cell;\n  return { ok: true };", "cfg.secondRiveterCells.indexOf(cell) === -1) {\n    return { ok: false, reason: 'invalid_cell' };\n  }\n  run.defenders.secondRiveterCell = cell;\n  return { ok: true };"],
   ['a move takes effect', "  run.defenders.secondRiveterCell = cell;\n  return { ok: true };\n}\n\nexport interface ShiftPreview", "  return { ok: true };\n}\n\nexport interface ShiftPreview"],
   // Shift preview and tips
-  ['preview lists the raiders', "if (e.type === 'raider') raiders.push(e.hp as number);", "if (e.type === 'raider') raiders.unshift(e.hp as number);"],
+  ['preview lists the raiders', "if (e.type === 'raider') raiders.push(boostedHp(e.hp as number, place.hpBonus));", "if (e.type === 'raider') raiders.unshift(boostedHp(e.hp as number, place.hpBonus));"],
   ['preview counts the bolts', '    else bolts += 1;', '    else bolts += 0;'],
   ['preview gives the tip', "tip: shift.tip === undefined ? null : shift.tip };", 'tip: null };'],
-  ['preview refuses bad shift numbers', 'shiftNumber < 1 || shiftNumber > shifts.length) {', 'shiftNumber < 1) {'],
+  ['preview refuses bad shift numbers', 'shiftNumber >= 1 && (overtime || shiftNumber <= count);', 'shiftNumber >= 1;'],
+  // Overtime (spec/rules.md, "Overtime")
+  ['overtime is a boolean', "  if (typeof cfg.overtime !== 'boolean') errors.push('overtime must be true or false');\n", ''],
+  ['without Overtime the run ends after the last shift', '  } else if (run.shiftNumber >= run.config.shiftCount && !run.config.overtime) {', '  } else if (run.shiftNumber >= run.config.shiftCount) {'],
+  ['Overtime: a shop after every shift from the last regular one', "    // Overtime: a shop after the last regular shift and after every overtime shift.\n    run.phase = 'shop';", "    run.phase = 'over';\n    run.result = 'survived';"],
+  ['Overtime laps replay the wave set', 'waveShiftNumber: ((shiftNumber - 1) % count) + 1,', 'waveShiftNumber: Math.min(shiftNumber, count),'],
+  ['Overtime HP grows with the lap', 'hpBonus: lap * config.overtimeHpBonus };', 'hpBonus: lap > 0 ? config.overtimeHpBonus : 0 };'],
+  ['Overtime HP is capped', 'Math.max(hp, Math.min(OVERTIME_HP_CAP, hp + bonus))', 'hp + bonus'],
+  ['Overtime raiders board boosted', "if (e.type === 'raider') entry.hp = boostedHp(e.hp as number, place.hpBonus);", "if (e.type === 'raider') entry.hp = e.hp;"],
+  ['Overtime shifts use overtimeBeatMs', '  if (place.overtime) shiftConfig.beatMs = run.config.overtimeBeatMs;\n', ''],
+  ['shift info: overtime shift number', 'overtimeShiftNumber: place.overtime ? shiftNumber - cfg.shiftCount : null,', 'overtimeShiftNumber: place.overtime ? shiftNumber : null,'],
+  ['shift info: beat length', 'beatMs: place.overtime ? cfg.overtimeBeatMs : cfg.beatMs,', 'beatMs: cfg.beatMs,'],
+  ['shift info: no par in Overtime', 'parBolts: place.overtime || par === undefined ? null : par,', 'parBolts: par === undefined ? null : par,'],
+  ['Overtime shifts earn no stars', '  if (shiftResult.overtime) {', '  if (false) {'],
   ['tips are required in wave data', "if (requireTip) errors.push(`${at}.tip is required`);", ''],
   ['tips are at most 60 characters', 'Array.from(shift.tip as string).length > TIP_MAX_LENGTH', '(shift.tip as string).length > TIP_MAX_LENGTH'],
   ['createRun accepts shifts without a tip', 'const errors = validateWaves(waves, { requireTip: false });', 'const errors = validateWaves(waves);'],
@@ -711,7 +783,7 @@ export const ENGINE_RULES = [
 /** Run the comparisons against a module; returns the first mismatch, or null. */
 function firstMismatch(port, size) {
   // Cheapest first: most rules show within a few whole runs.
-  const suites = [['validation', () => validationSuite(port)], ['runs', () => runSuite(port, size)], ['waves.json loadouts', () => wavesSuite(port, size)], ['encounters', () => encounterSuite(port, size)]];
+  const suites = [['validation', () => validationSuite(port)], ['overtime', () => overtimeSuite(port)], ['runs', () => runSuite(port, size)], ['waves.json loadouts', () => wavesSuite(port, size)], ['encounters', () => encounterSuite(port, size)]];
   for (const [suite, run] of suites) {
     try {
       run();
