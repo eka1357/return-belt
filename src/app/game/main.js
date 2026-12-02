@@ -856,7 +856,11 @@ function renderNextShiftPreview() {
   const preview = getShiftPreview(run, nextShiftNumber);
   shopNextPreview.classList.remove('hidden');
   shopNextLabel.textContent = `NEXT: SHIFT ${preview.shiftNumber}`;
-  shopNextRaiders.innerHTML = preview.raiders.map((hp) => miniRaiderSvgMarkup(hp)).join('');
+  const denseRaiders = preview.raiders.length >= 6;
+  shopNextRaiders.classList.toggle('is-dense', denseRaiders);
+  shopNextRaiders.innerHTML = preview.raiders
+    .map((hp) => miniRaiderSvgMarkup(hp, { compact: denseRaiders }))
+    .join('');
   shopNextBoltsNum.textContent = String(preview.bolts);
   const tipText = preview.tip ? preview.tip.trim() : '';
   shopNextTip.textContent = tipText;
@@ -1255,9 +1259,9 @@ function renderShopCards() {
       line1: uiState.placingRiveter || uiState.movingRiveter ? 'Tap a glowing slot' : 'Extra overhead press.',
       line1Hi: uiState.placingRiveter || uiState.movingRiveter,
       line2: uiState.movingRiveter
-        ? 'Tap press again to cancel.'
+        ? 'Tap press to cancel.'
         : riveterOwned
-          ? 'Tap press to move free.'
+          ? 'Tap press to move.'
           : 'Hits raiders for 1 HP.',
       cost: riveterCost,
       owned: riveterOwned,
