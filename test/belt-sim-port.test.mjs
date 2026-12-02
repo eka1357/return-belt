@@ -683,7 +683,7 @@ export const ENGINE_RULES = [
   ['stars need no breach', 'if (noBreach) {', 'if (true) {'],
   ['chute-net saves count for stars', 'const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);', 'const banked = shiftResult.banks;'],
   ['bad parBolts refused', '    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);\n', ''],
-  ['tips are one line', "    } else if (/[\r\n]/.test(shift.tip as string)) {\n      errors.push(`${at}.tip must be one line (no line breaks)`);\n    }", '    }'],
+  ['tips are one line', "    } else if (/[\\r\\n]/.test(shift.tip as string)) {\n      errors.push(`${at}.tip must be one line (no line breaks)`);\n    }", '    }'],
   // Retry (D6)
   ['retry restores hearts', 'run.hearts = start.hearts;', ''],
   ['retry restores heart capacity', 'run.heartCapacity = start.heartCapacity;', ''],
