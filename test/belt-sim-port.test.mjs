@@ -1,7 +1,16 @@
-// spec/horizon/BeltSim.ts (the Horizon spike port) must match the JS engine
-// beat by beat. Node runs the .ts file directly where it supports type
+// spec/horizon/BeltSim.ts (the Horizon port of the whole rules engine) must
+// match the JS engine beat by beat: the belt (src/sim/engine.js) and the run
+// API (src/sim/api.js). Node runs the .ts file directly where it supports type
 // stripping (process.features.typescript, Node 22.18+ / 23.6+); on older
-// runtimes such as Node 20 this test is skipped.
+// runtimes such as Node 20 these tests are skipped.
+//
+// After every beat the comparison checks the beat record, the whole belt
+// (items, entries, lever, counters, tap beats, decisive beat, end), both
+// countdown projections and getNextLoadInfo, the shift outcome, and in runs
+// the run itself (phase, result, hearts, wallet, score, defenders, the values
+// retryShift restores, history, evaluateShift). The drivers take the port
+// module as a parameter, so the mutation test at the end replays the same
+// comparisons against copies of BeltSim.ts with one rule removed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,81 +18,415 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { createInitialState, stepBeat } from '../src/sim/engine.js';
-import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
+import { createIdAssigner, createInitialState, evaluateOutcome, getNextLoadInfo, stepBeat } from '../src/sim/engine.js';
+import * as api from '../src/sim/api.js';
+import { resolveConfig } from '../src/sim/config.js';
+import { validateWaves } from '../src/sim/waves.js';
+import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor, mulberry32 } from '../src/sim/encounters.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = pathToFileURL(path.join(ROOT, 'spec/horizon/BeltSim.ts')).href;
 const canRunTs = Boolean(process.features && process.features.typescript);
 const skip = canRunTs ? false : `this runtime (${process.version}) cannot run TypeScript directly`;
+const WAVES_JSON = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/waves.json'), 'utf8'));
 
-const SCHEDULE_BEATS = 10; // every tap schedule over the first 10 beats
-const MAX_BEATS = 40; // then play on without taps until the shift ends
+// Sample sizes. QUICK is a prefix of FULL (same seeds, fewer samples), so a
+// mismatch QUICK finds, FULL finds too. The mutation test tries QUICK first.
+const FULL = { prefixMasks: 1024, random: 10000, loadoutRandom: 500, runShiftPlays: 10000, runMin: 2000 };
+const QUICK = { prefixMasks: 256, random: 200, loadoutRandom: 10, runShiftPlays: 150, runMin: 30 };
+const PREFIX_BEATS = 10; // exhaustive schedules cover the first 10 beats, no taps after
+const MAX_BELT_BEATS = 40; // uncapped belts stop here
+const SCHEDULE_LEN = 64; // random schedules: one tap decision per beat
+const DENSITIES = [0.1, 0.25, 0.5, 0.75];
 
-const BEAT_FIELDS = [
-  'beat', 'tapRequested', 'acceptedTap', 'rejectedTap', 'direction',
-  'phaseBefore', 'phaseAfter', 'phaseBeatsLeftAfter', 'events', 'raiders', 'bolts',
-];
-const pick = (rec) => Object.fromEntries(BEAT_FIELDS.map((k) => [k, rec[k]]));
+// ---------- views: the same function reads the JS and the TS objects ----------
 
-/** The TS setup for the same starting state the JS engine builds. */
-function setupFrom(jsState) {
+const sortedKeys = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
+const recordView = (r) => r && {
+  beat: r.beat, tapRequested: r.tapRequested, acceptedTap: r.acceptedTap, rejectedTap: r.rejectedTap,
+  direction: r.direction, phaseBefore: r.phaseBefore, phaseAfter: r.phaseAfter, phaseBeatsLeftAfter: r.phaseBeatsLeftAfter,
+  hits: r.hits, breaches: r.breaches, scraps: r.scraps, banks: r.banks,
+  events: r.events.map(sortedKeys),
+  raiders: r.raiders.map((x) => ({ id: x.id, prevPos: x.prevPos, pos: x.pos, hp: x.hp, status: x.status })),
+  bolts: r.bolts.map((x) => ({ id: x.id, prevPos: x.prevPos, pos: x.pos, status: x.status })),
+};
+const projView = (p) => (p ? { id: p.id, type: p.type, beat: p.beat, dropBeat: p.dropBeat } : null);
+const infoView = (i) => (i ? { id: i.id, type: i.type, beat: i.beat, beatsUntil: i.beatsUntil } : null);
+const OUTCOME_FIELDS = ['totalBolts', 'win', 'finished', 'endReason', 'workshopSafe', 'allBoltsBanked', 'breaches', 'banks', 'scraps',
+  'hits', 'kills', 'acceptedTaps', 'rejectedTaps', 'acceptedTapBeats', 'rejectedTapBeats', 'beatsElapsed', 'decisiveBeat'];
+const outcomeView = (o) => Object.fromEntries(OUTCOME_FIELDS.map((k) => [k, o[k]]));
+function beltView(s, next, nextArmed, outcome) {
+  const c = s.counters;
   return {
-    raiders: jsState.raiders.map((r) => ({ id: r.id, pos: r.pos, hp: r.hp })),
-    bolts: jsState.bolts.map((b) => ({ id: b.id, pos: b.pos })),
-    entries: jsState.scheduledLoads.map((l) => ({
-      id: l.id, beat: l.beat, type: l.type || 'bolt', ...(l.type === 'raider' ? { hp: l.hp } : {}),
+    beat: s.beat, phase: s.phase, phaseBeatsLeft: s.phaseBeatsLeft, direction: s.direction,
+    capBeat: s.capBeat ?? null, stopOnBreach: Boolean(s.stopOnBreach),
+    raiders: s.raiders.map((r) => ({
+      id: r.id, pos: r.pos, prevPos: r.prevPos, hp: r.hp, maxHp: r.maxHp, status: r.status,
+      hitsTaken: r.hitsTaken, endBeat: r.endBeat, spawnedOnBeat: r.spawnedOnBeat ?? null,
     })),
-    capBeat: jsState.capBeat,
+    bolts: s.bolts.map((b) => ({ id: b.id, pos: b.pos, prevPos: b.prevPos, status: b.status, loadedOnBeat: b.loadedOnBeat, endBeat: b.endBeat })),
+    entries: (s.scheduledLoads || s.entries).map((l) => ({
+      id: l.id, beat: l.beat, type: l.type || 'bolt', hp: l.type === 'raider' ? l.hp : null, loaded: l.loaded, expiredAtCap: Boolean(l.expiredAtCap),
+    })),
+    counters: { hits: c.hits, kills: c.kills, breaches: c.breaches, banks: c.banks, scraps: c.scraps, acceptedTaps: c.acceptedTaps, rejectedTaps: c.rejectedTaps },
+    acceptedTapBeats: s.acceptedTapBeats, rejectedTapBeats: s.rejectedTapBeats, decisiveBeat: s.decisiveBeat,
+    finished: s.finished, endReason: s.endReason ?? null,
+    nextDrop: projView(s.nextDrop), nextDropIfTapped: projView(s.nextDropIfTapped),
+    next: infoView(next), nextArmed: infoView(nextArmed),
+    chuteNetBanks: s.chuteNetBanks ?? 0, shiftNumber: s.shiftNumber ?? null, shiftId: s.shiftId ?? null,
+    outcome: outcomeView(outcome),
+  };
+}
+const jsBelt = (s, encounter) => beltView(s, getNextLoadInfo(s), getNextLoadInfo(s, { armedTap: true }), evaluateOutcome(s, encounter));
+const tsBelt = (port, s) => beltView(s, port.getNextLoadInfo(s), port.getNextLoadInfo(s, true), port.evaluateOutcome(s));
+// For a run's shift, the bolt total comes from its own entries.
+const shiftEncounter = (s) => ({ entries: s.scheduledLoads });
+
+const summaryView = (h) => ({ ...h, acceptedTapBeats: [...h.acceptedTapBeats] });
+function runView(run) {
+  return {
+    phase: run.phase, result: run.result, shiftNumber: run.shiftNumber, seed: run.seed,
+    hearts: run.hearts, wallet: run.wallet, score: run.score, defenders: { ...run.defenders },
+    shiftStart: run.shiftStart && { hearts: run.shiftStart.hearts, wallet: run.shiftStart.wallet, score: run.shiftStart.score, defenders: { ...run.shiftStart.defenders } },
+    history: run.history.map(summaryView),
   };
 }
 
-function compareAllSchedules(port, name, encounter, options = {}) {
-  for (let mask = 0; mask < 1 << SCHEDULE_BEATS; mask++) {
-    const tapOn = (beat) => beat <= SCHEDULE_BEATS && Boolean(mask & (1 << (beat - 1)));
-    const js = createInitialState(encounter, options);
-    const ts = port.createBelt(setupFrom(js));
-    while (!js.finished && js.beat < MAX_BEATS) {
-      const tap = tapOn(js.beat + 1);
-      stepBeat(js, tap);
-      const rec = port.stepBeat(ts, tap);
-      const at = `${name}, taps ${mask.toString(2).padStart(SCHEDULE_BEATS, '0').split('').reverse().join('')}, beat ${js.beat}`;
-      assert.deepEqual(rec && pick(rec), pick(js.beatLog[js.beatLog.length - 1]), at);
+/** Fast equality on JSON; on a difference, deepEqual reports it. `where` is a function. */
+function same(actual, expected, where) {
+  if (JSON.stringify(actual) === JSON.stringify(expected)) return;
+  assert.deepEqual(actual, expected, where());
+}
+
+function sameRun(port, js, ts, where) {
+  same(runView(ts), runView(js), () => `${where()}: run`);
+  same(tsBelt(port, ts.shift), jsBelt(js.shift, shiftEncounter(js.shift)), () => `${where()}: run.shift`);
+  same(summaryView(port.evaluateShift(ts)), summaryView(api.evaluateShift(js)), () => `${where()}: evaluateShift`);
+}
+
+/** Both throw the same error, or both return the same value. */
+function sameCall(fnJs, fnTs, where) {
+  let js;
+  let ts;
+  try { js = { value: fnJs() }; } catch (e) { js = { error: `${e.name}: ${e.message}` }; }
+  try { ts = { value: fnTs() }; } catch (e) { ts = { error: `${e.name}: ${e.message}` }; }
+  if ('error' in js || 'error' in ts) same(ts.error, js.error, where);
+  return [js.value, ts.value];
+}
+
+// ---------- belts: the eight encounters ----------
+
+const HARNESS = (enc) => ({ capBeat: beatLimitFor(enc), stopOnBreach: true }); // as src/app/main.js runs them
+const ENCOUNTER_OPTIONS = [['engine defaults', () => ({})], ['harness cap + stop on breach', HARNESS]];
+
+function tsSetup(enc, opts) {
+  return { raiders: enc.raiders, bolts: enc.bolts, loads: enc.loads, entries: enc.entries, capBeat: opts.capBeat ?? null, stopOnBreach: opts.stopOnBreach };
+}
+
+function playBelt(port, enc, opts, tapOn, where) {
+  const js = createInitialState(enc, opts);
+  const ts = port.createBelt(tsSetup(enc, opts));
+  same(tsBelt(port, ts), jsBelt(js, enc), () => `${where()}, start`);
+  while (!js.finished && js.beat < MAX_BELT_BEATS) {
+    const tap = tapOn(js.beat + 1);
+    stepBeat(js, tap);
+    const rec = port.stepBeat(ts, tap);
+    same(recordView(rec), recordView(js.beatLog[js.beatLog.length - 1]), () => `${where()}, beat ${js.beat} record`);
+    same(tsBelt(port, ts), jsBelt(js, enc), () => `${where()}, after beat ${js.beat}`);
+  }
+  if (js.finished) assert.equal(port.stepBeat(ts, true), null, `${where()}: a finished belt does nothing`);
+}
+
+function randomSchedules(seed, n) {
+  const rnd = mulberry32(seed);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const p = DENSITIES[i % DENSITIES.length];
+    out.push(Array.from({ length: SCHEDULE_LEN }, () => rnd() < p));
+  }
+  return out;
+}
+const fromSchedule = (s) => (beat) => Boolean(s[beat - 1]);
+const fromMask = (mask) => (beat) => beat <= PREFIX_BEATS && Boolean(mask & (1 << (beat - 1)));
+const bits = (s) => s.slice(0, 24).map((t) => (t ? 1 : 0)).join('');
+
+// Wave belts the encounters never produce: raiders queued behind a held
+// loader when a tight cap comes (they breach unboarded, entries expire), and a
+// drop a repeated tap would delay (the countdown adds no taps of its own).
+const MIXED = [
+  { beat: 1, type: 'raider', hp: 2 }, { beat: 2, type: 'bolt' }, { beat: 3, type: 'raider', hp: 3 },
+  { beat: 4, type: 'bolt' }, { beat: 6, type: 'raider', hp: 4 }, { beat: 7, type: 'bolt' },
+];
+const WAVE_BELTS = [
+  ['mixed wave, cap 7', { entries: MIXED }, { capBeat: 7 }],
+  ['mixed wave, cap 12', { entries: MIXED }, { capBeat: 12 }],
+  ['mixed wave, cap 27', { entries: MIXED }, { capBeat: 27 }],
+  ['late drop behind a 4-HP raider, cap 31', { entries: [{ beat: 1, type: 'raider', hp: 4 }, { beat: 11, type: 'bolt' }] }, { capBeat: 31 }],
+];
+
+function encounterSuite(port, size, stats = {}) {
+  ENCOUNTER_ORDER.forEach((id, k) => {
+    const enc = ENCOUNTERS[id];
+    for (const [optName, optsFor] of ENCOUNTER_OPTIONS) {
+      const opts = optsFor(enc);
+      for (let mask = 0; mask < size.prefixMasks; mask++) {
+        playBelt(port, enc, opts, fromMask(mask), () => `${id} (${optName}), first-10-beat taps ${mask.toString(2).padStart(10, '0').split('').reverse().join('')}`);
+      }
+      randomSchedules(100 + k, size.random).forEach((s, i) => {
+        playBelt(port, enc, opts, fromSchedule(s), () => `${id} (${optName}), random schedule ${i} (${bits(s)}…)`);
+      });
+      stats[`${id} ${optName}`] = size.prefixMasks + size.random;
     }
-    const where = `${name}, mask ${mask}`;
-    assert.deepEqual(ts.counters, js.counters, where);
-    assert.deepEqual([ts.beat, ts.finished, ts.endReason, ts.phase, ts.direction], [js.beat, js.finished, js.endReason, js.phase, js.direction], where);
-    assert.equal(port.stepBeat(ts, true), null, 'a finished belt does nothing');
+  });
+  WAVE_BELTS.forEach(([name, belt, opts], k) => {
+    for (let mask = 0; mask < size.prefixMasks; mask++) playBelt(port, belt, opts, fromMask(mask), () => `${name}, first-10-beat taps ${mask}`);
+    randomSchedules(200 + k, size.random).forEach((s, i) => playBelt(port, belt, opts, fromSchedule(s), () => `${name}, random schedule ${i} (${bits(s)}…)`));
+    stats[name] = size.prefixMasks + size.random;
+  });
+  return stats;
+}
+
+// ---------- runs ----------
+
+/** Step both runs beat by beat until the current shift ends. Returns the beats played. */
+function driveShift(port, js, ts, tapOn, where) {
+  let beats = 0;
+  const shiftJs = js.shift;
+  const shiftTs = ts.shift;
+  while (!shiftJs.finished) {
+    assert.ok(beats < 500, `${where()}: shift never ends`);
+    const tap = tapOn(shiftJs.beat + 1);
+    api.stepBeat(js, tap);
+    const rec = port.stepRun(ts, tap);
+    beats++;
+    same(recordView(rec), recordView(shiftJs.beatLog[shiftJs.beatLog.length - 1]), () => `${where()}, beat ${shiftJs.beat} record`);
+    // The shift just played (still the run's shift unless it ended), then the run.
+    same(tsBelt(port, shiftTs), jsBelt(shiftJs, shiftEncounter(shiftJs)), () => `${where()}, beat ${shiftJs.beat} shift`);
+    sameRun(port, js, ts, () => `${where()}, after beat ${shiftJs.beat}`);
+  }
+  // Outside a shift (shop or run over), stepRun does nothing. After a shift with
+  // no shop the next shift has already begun, so there is nothing to check.
+  if (js.phase !== 'shift') assert.equal(port.stepRun(ts, true), null, `${where()}: stepRun outside a shift`);
+  return beats;
+}
+
+const PREP_SHIFT = { id: 'prep', entries: [{ beat: 1, type: 'bolt' }] };
+const FREE_SHOP = { shiftCount: 2, shopAfterShifts: [1], costs: { secondRiveter: 0, chuteNet: 0, doorPlate: 0 } };
+const LOADOUTS = [];
+for (const cell of [null, 1, 2, 4, 5]) {
+  for (const chuteNet of [false, true]) for (const doorPlate of [false, true]) LOADOUTS.push({ cell, chuteNet, doorPlate });
+}
+const loadoutName = (l) => `riveter2 ${l.cell ?? '-'}, net ${l.chuteNet ? 'y' : 'n'}, plate ${l.doorPlate ? 'y' : 'n'}`;
+
+/**
+ * Every shift of data/waves.json under every defender loadout. Each loadout is
+ * bought for real: a one-bolt prep shift, then the shop (free here), then the
+ * shift under test. After each schedule, retryShift replays it from beat 0.
+ */
+function wavesSuite(port, size, stats = {}) {
+  WAVES_JSON.shifts.forEach((shift, k) => {
+    const waves = { version: 1, shifts: [PREP_SHIFT, shift] };
+    LOADOUTS.forEach((lo, l) => {
+      const name = `waves.json shift ${k + 1} (${shift.id}), ${loadoutName(lo)}`;
+      const js = api.createRun(FREE_SHOP, waves, 7);
+      const ts = port.createRun(FREE_SHOP, waves, 7);
+      sameRun(port, js, ts, () => `${name}, start`);
+      driveShift(port, js, ts, () => false, () => `${name}, prep shift`);
+      const buy = (id, options) => {
+        const [a, b] = sameCall(() => api.buyDefender(js, id, options), () => port.buyDefender(ts, id, options), () => `${name}: buy ${id}`);
+        same(b, a, () => `${name}: buy ${id} result`);
+        assert.deepEqual(a, { ok: true });
+      };
+      if (lo.cell !== null) buy('secondRiveter', { cell: lo.cell });
+      if (lo.chuteNet) buy('chuteNet');
+      if (lo.doorPlate) buy('doorPlate');
+      api.startNextShift(js);
+      port.startNextShift(ts);
+      sameRun(port, js, ts, () => `${name}, shift 2 start`);
+      const play = (tapOn, label) => {
+        driveShift(port, js, ts, tapOn, () => `${name}, ${label}`);
+        api.retryShift(js);
+        port.retryShift(ts);
+        sameRun(port, js, ts, () => `${name}, ${label}, after retryShift`);
+      };
+      for (let mask = 0; mask < size.prefixMasks; mask++) play(fromMask(mask), `first-10-beat taps ${mask}`);
+      randomSchedules(500 + 31 * k + l, size.loadoutRandom).forEach((s, i) => play(fromSchedule(s), `random schedule ${i} (${bits(s)}…)`));
+      stats[name] = size.prefixMasks + size.loadoutRandom;
+    });
+  });
+  return stats;
+}
+
+/** Test wave set until the real five shifts exist: boarding, holds, 4-HP raiders, ID collisions, a long schedule. */
+export const TEST_WAVES = {
+  version: 1,
+  shifts: [
+    { id: 't1-warmup', entries: [{ beat: 1, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 5, type: 'bolt' }, { beat: 7, type: 'bolt' }] },
+    { id: 't2-holds', entries: [{ beat: 1, type: 'raider', hp: 3 }, { beat: 2, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'bolt' }] },
+    { id: 't3-brute', entries: [{ beat: 1, type: 'bolt' }, { beat: 2, type: 'raider', hp: 4 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'raider', hp: 2 }, { beat: 8, type: 'bolt' }, { beat: 9, type: 'bolt' }] },
+    // Explicit "S4-2" makes the generated IDs skip to S4-3 and S4-4.
+    { id: 't4-ids', entries: [{ beat: 1, type: 'bolt', id: 'S4-2' }, { beat: 2, type: 'raider', hp: 3 }, { beat: 3, type: 'bolt' }, { beat: 5, type: 'raider', hp: 2, id: 'boss' }] },
+    { id: 't5-long', entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 3, type: 'bolt' }, { beat: 10, type: 'raider', hp: 3 }, { beat: 14, type: 'bolt' }, { beat: 18, type: 'raider', hp: 4 }, { beat: 22, type: 'bolt' }] },
+  ],
+};
+const RUN_CONFIGS = [
+  ['default config', {}],
+  ['cheap shop, 2 of 3 hearts, no shop after shift 2, riveter2 allowed on 3',
+    { costs: { secondRiveter: 2, chuteNet: 1, doorPlate: 1 }, startingHearts: 2, maxHearts: 3, shopAfterShifts: [1, 3, 4], secondRiveterCells: [1, 2, 3, 4, 5] }],
+  ['hearts start full, cap 1 beat after the schedule', { costs: { secondRiveter: 1, chuteNet: 1, doorPlate: 0 }, startingHearts: 3, maxHearts: 3, capExtraBeats: 1 }],
+];
+const DEFENDER_CHOICES = ['secondRiveter', 'chuteNet', 'doorPlate', 'laser'];
+
+/**
+ * Whole runs on TEST_WAVES with a seeded random player: taps at a per-run
+ * density, shop visits with random purchases (refused ones included), wrong-phase
+ * calls, runShift for some shifts, and up to three retries per run (mid-shift,
+ * in the shop or after the run is over).
+ */
+function runSuite(port, size, stats = {}) {
+  let runs = 0;
+  let shiftPlays = 0;
+  let retries = 0;
+  let purchases = 0;
+  for (let r = 0; runs < size.runMin || shiftPlays < size.runShiftPlays; r++) {
+    const rnd = mulberry32(9000 + r);
+    const [cfgName, cfg] = RUN_CONFIGS[r % RUN_CONFIGS.length];
+    const p = DENSITIES[Math.floor(rnd() * DENSITIES.length)];
+    const name = `run ${r} (${cfgName}, tap density ${p})`;
+    const js = api.createRun(cfg, TEST_WAVES, r);
+    const ts = port.createRun(cfg, TEST_WAVES, r);
+    sameRun(port, js, ts, () => `${name}, start`);
+    let retriesLeft = 3;
+    for (let op = 0; op < 400; op++) {
+      const at = () => `${name}, op ${op}, shift ${js.shiftNumber} (${js.phase})`;
+      if (js.phase === 'shift') {
+        const roll = rnd();
+        if (roll < 0.02) {
+          const [a, b] = sameCall(() => api.buyDefender(js, 'chuteNet'), () => port.buyDefender(ts, 'chuteNet'), at);
+          same(b, a, at);
+        } else if (roll < 0.04 && retriesLeft > 0) {
+          retriesLeft--;
+          retries++;
+          api.retryShift(js);
+          port.retryShift(ts);
+        } else if (roll < 0.14 && js.shift.beat === 0) {
+          const schedule = Array.from({ length: 80 }, () => (rnd() < p ? 1 : 0));
+          const [a, b] = sameCall(() => api.runShift(js, schedule), () => port.runShift(ts, schedule), at);
+          same(summaryView(b), summaryView(a), () => `${at()}: runShift summary`);
+          shiftPlays++;
+        } else {
+          const shiftJs = js.shift;
+          const step = mulberry32(r * 1000 + op);
+          driveShift(port, js, ts, () => step() < p, at);
+          if (shiftJs.finished) shiftPlays++;
+        }
+      } else if (js.phase === 'shop') {
+        sameCall(() => api.runShift(js, []), () => port.runShift(ts, []), at);
+        const attempts = Math.floor(rnd() * 4);
+        for (let a = 0; a < attempts; a++) {
+          const id = DEFENDER_CHOICES[Math.floor(rnd() * DEFENDER_CHOICES.length)];
+          const options = rnd() < 0.15 ? {} : { cell: Math.floor(rnd() * 7) };
+          const [x, y] = sameCall(() => api.buyDefender(js, id, options), () => port.buyDefender(ts, id, options), () => `${at()}: buy ${id}`);
+          same(y, x, () => `${at()}: buy ${id} ${JSON.stringify(options)}`);
+          if (x.ok) purchases++;
+        }
+        if (retriesLeft > 0 && rnd() < 0.1) {
+          retriesLeft--;
+          retries++;
+          api.retryShift(js);
+          port.retryShift(ts);
+        } else {
+          api.startNextShift(js);
+          port.startNextShift(ts);
+        }
+      } else {
+        sameCall(() => api.startNextShift(js), () => port.startNextShift(ts), at);
+        if (retriesLeft > 0 && rnd() < 0.5) {
+          retriesLeft--;
+          retries++;
+          api.retryShift(js);
+          port.retryShift(ts);
+        } else {
+          break;
+        }
+      }
+      sameRun(port, js, ts, at);
+    }
+    assert.equal(js.phase, 'over', `${name}: ends`);
+    runs++;
+  }
+  Object.assign(stats, { runs, shiftPlays, retries, purchases });
+  return stats;
+}
+
+// ---------- validation ----------
+
+const BAD_WAVES = [
+  null, [], 'waves', {}, { version: 2, shifts: [] }, { version: 1, shifts: [], extra: true },
+  { version: 1, shifts: [1, { id: '', entries: {} }, { id: 'n', note: 3, more: 1, entries: [] }] },
+  { version: 1, shifts: [{ id: 'e', entries: [5, { beat: 0, type: 'x' }, { beat: 2, type: 'raider', hp: 5, id: '' }, { beat: 2, type: 'bolt', hp: 2 },
+    { beat: 3, type: 'raider', hp: 3, id: 'd' }, { beat: 4, type: 'bolt', id: 'd', foo: 1 }, { beat: 4.5, type: 'raider', hp: 1 }, { beat: 6, type: 'raider', hp: 2.5 }] }] },
+  { version: 1, shifts: [{ id: 'ok', entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 2, type: 'raider', hp: 4 }, { beat: 3, type: 'bolt', id: 'toString' }] }] },
+  WAVES_JSON, TEST_WAVES,
+];
+const CONFIGS = [
+  {}, { cellCount: 8 }, { cellCount: 8, doorCell: 7, secondRiveterCells: [1, 2, 4, 5, 6] }, { loaderCell: 1 }, { reverseBeats: 0 },
+  { reverseBeats: 3, rearmBeats: 0 }, { startingHearts: 6 }, { riveterCells: [0] }, { secondRiveterCells: [6, 2.5] },
+  { costs: { chuteNet: -1 } }, { beatMs: 1.5 }, { maxHearts: 'x' }, { capExtraBeats: -2, shiftCount: 0.5 },
+];
+const SETUPS = [
+  { raiders: [{ pos: 4, hp: 1 }, { id: 'R1', pos: 2, hp: 2 }], bolts: [{ pos: 1 }, { pos: 2 }], loads: [{ beat: 3 }], entries: [{ beat: 2, type: 'raider', hp: 3 }, { beat: 3, type: 'bolt', id: 'L1' }] },
+  { raiders: [{ id: 'x', pos: 4, hp: 1 }], bolts: [{ id: 'x', pos: 1 }] },
+  { entries: [{ beat: 5, type: 'bolt' }, { beat: 2, type: 'bolt' }, { beat: 5, type: 'raider', hp: 2 }, { beat: 1, type: 'raider', hp: 3, id: 'constructor' }] },
+];
+
+function validationSuite(port) {
+  BAD_WAVES.forEach((w, i) => same(port.validateWaves(w), validateWaves(w), () => `validateWaves case ${i}`));
+  CONFIGS.forEach((c, i) => {
+    const [a, b] = sameCall(() => resolveConfig(c), () => port.resolveConfig(c), () => `resolveConfig case ${i}`);
+    if (a) same(JSON.parse(JSON.stringify(b)), JSON.parse(JSON.stringify(a)), () => `resolveConfig case ${i} value`);
+  });
+  for (const [cfg, waves] of [[{}, TEST_WAVES], [{ shiftCount: 1 }, WAVES_JSON], [{}, WAVES_JSON], [{ shiftCount: 1 }, BAD_WAVES[7]], [{ cellCount: 3 }, TEST_WAVES]]) {
+    const [a, b] = sameCall(() => api.createRun(cfg, waves, 3), () => port.createRun(cfg, waves, 3), () => `createRun ${JSON.stringify(cfg)}`);
+    if (a) sameRun(port, a, b, () => `createRun ${JSON.stringify(cfg)}`);
+  }
+  SETUPS.forEach((setup, i) => {
+    const [a, b] = sameCall(() => createInitialState(setup, { capBeat: 12 }), () => port.createBelt({ ...setup, capBeat: 12 }), () => `setup ${i}`);
+    if (a) same(tsBelt(port, b), jsBelt(a, setup), () => `setup ${i}`);
+  });
+  for (const ids of [['a', 'S1-1', undefined], ['a', 'a'], ['hasOwnProperty']]) {
+    const [a, b] = sameCall(() => createIdAssigner(ids), () => port.createIdAssigner(ids), () => `createIdAssigner ${ids}`);
+    if (a) same([0, 1, 2, 3].map((i) => b(undefined, 'S1-', i)), [0, 1, 2, 3].map((i) => a(undefined, 'S1-', i)), () => `ids from ${ids}`);
   }
 }
 
-test('[port] BeltSim.ts matches the JS engine beat by beat on fixtures A and B under every 10-beat tap schedule', { skip }, async () => {
+// ---------- the comparison tests ----------
+
+test('[port] BeltSim.ts matches the JS engine beat by beat on all eight encounters (engine defaults, and the harness cap with stop-on-breach) and four capped wave belts: every 10-beat tap schedule and 10,000 random complete schedules each', { skip }, async (t) => {
   const port = await import(PORT);
-  compareAllSchedules(port, 'A', ENCOUNTERS.A);
-  compareAllSchedules(port, 'B', ENCOUNTERS.B);
-  // The port's own fixture definitions build the same belts as the engine's.
-  const a = setupFrom(createInitialState(ENCOUNTERS.A));
-  const b = setupFrom(createInitialState(ENCOUNTERS.B));
-  assert.deepEqual(port.createBelt(port.FIXTURE_A), port.createBelt(a));
-  assert.deepEqual(port.createBelt(port.FIXTURE_B), port.createBelt(b));
+  const stats = encounterSuite(port, FULL);
+  t.diagnostic(`${Object.keys(stats).length} cases, ${Object.values(stats).reduce((a, b) => a + b, 0)} schedules`);
+  // The port's own fixture definitions build the same belts as the engine's encounters.
+  assert.deepEqual(port.createBelt(port.FIXTURE_A), port.createBelt(ENCOUNTERS.A));
+  assert.deepEqual(port.createBelt(port.FIXTURE_B), port.createBelt({ ...ENCOUNTERS.B, loads: [], entries: [{ id: 'B1', beat: 3, type: 'bolt' }] }));
 });
 
-test('[port] BeltSim.ts also matches on every other encounter and on capped wave shifts with raiders boarding and held drops', { skip }, async () => {
+test('[port] BeltSim.ts matches the run API on every shift of data/waves.json under all 20 defender loadouts, with a retry after every schedule', { skip }, async (t) => {
   const port = await import(PORT);
-  for (const id of ENCOUNTER_ORDER.filter((e) => e !== 'A' && e !== 'B')) compareAllSchedules(port, id, ENCOUNTERS[id]);
-  const placeholder = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/waves.json'), 'utf8')).shifts[0];
-  const withIds = (entries) => entries.map((e, i) => ({ ...e, id: e.id || `S1-${i + 1}` }));
-  compareAllSchedules(port, 'waves.json placeholder', { entries: withIds(placeholder.entries) }, { capBeat: 24 });
-  const mixed = withIds([
-    { beat: 1, type: 'raider', hp: 2 },
-    { beat: 2, type: 'bolt' },
-    { beat: 3, type: 'raider', hp: 3 },
-    { beat: 4, type: 'bolt' },
-    { beat: 6, type: 'raider', hp: 4 },
-    { beat: 7, type: 'bolt' },
-  ]);
-  compareAllSchedules(port, 'mixed, cap 12', { entries: mixed }, { capBeat: 12 });
-  compareAllSchedules(port, 'mixed, cap 27', { entries: mixed }, { capBeat: 27 });
+  const stats = wavesSuite(port, FULL);
+  t.diagnostic(`${Object.keys(stats).length} shift x loadout cases, ${Object.values(stats).reduce((a, b) => a + b, 0)} schedules`);
+});
+
+test('[port] BeltSim.ts matches the run API on whole runs over a five-shift test wave set: shops, purchases, refusals, retries and runShift', { skip }, async (t) => {
+  const port = await import(PORT);
+  assert.deepEqual(validateWaves(TEST_WAVES), []);
+  const stats = runSuite(port, FULL);
+  t.diagnostic(JSON.stringify(stats));
+  assert.ok(stats.shiftPlays >= 10000 && stats.retries > 0 && stats.purchases > 0, JSON.stringify(stats));
+});
+
+test('[port] BeltSim.ts validates config, waves and IDs exactly like the JS engine', { skip }, async () => {
+  validationSuite(await import(PORT));
 });
 
 test('[port] fixtureReport gives the outcomes in spec/horizon/fixtures.md', { skip }, async () => {
@@ -102,6 +445,16 @@ test('[port] fixtureReport gives the outcomes in spec/horizon/fixtures.md', { sk
   const md = fs.readFileSync(path.join(ROOT, 'spec/horizon/fixtures.md'), 'utf8');
   for (const line of port.fixtureReport().split('\n')) assert.ok(md.includes(line), `fixtures.md lists: ${line}`);
 });
+
+// ---------- mutation checks ----------
+
+/** Copy BeltSim.ts with one edit, import the copy. */
+async function withMutant(source, dir, name, from, to) {
+  assert.equal(source.split(from).length, 2, `${name}: "${from}" must occur exactly once in BeltSim.ts`);
+  const file = path.join(dir, `without-${name}.ts`);
+  fs.writeFileSync(file, source.replace(from, to));
+  return import(pathToFileURL(file).href);
+}
 
 // Each rule the spike includes, as a one-line edit to BeltSim.ts that removes
 // it. If no fixture table changes, a Studio build could get the rule wrong and
@@ -147,10 +500,7 @@ test('[port] every rule the spike includes changes at least one fixture table wh
   const caughtBy = {};
   try {
     for (const [rule, from, to] of RULE_REMOVALS) {
-      assert.equal(source.split(from).length, 2, `${rule}: "${from}" must occur exactly once in BeltSim.ts`);
-      const file = path.join(dir, `without-${rule}.ts`);
-      fs.writeFileSync(file, source.replace(from, to));
-      const mutant = await import(pathToFileURL(file).href);
+      const mutant = await withMutant(source, dir, rule, from, to);
       const played = playAllCases(mutant);
       caughtBy[rule] = played
         .filter((p, i) => p.table !== baseline[i].table)
@@ -165,4 +515,132 @@ test('[port] every rule the spike includes changes at least one fixture table wh
   for (const rule of ['held-at-0', 'hit-from-left', 'tap-ignored', 'drop-held', 'raider-boards']) {
     assert.ok(caughtBy[rule].includes('W 2,3'), `${rule}: ${caughtBy[rule]}`);
   }
+});
+
+// Every rule of the engine and the run API, as an edit to BeltSim.ts that
+// removes or breaks it. The comparison above must fail on each.
+export const ENGINE_RULES = [
+  // The lever and direction (R3, R4)
+  ['tap reverses the belt', 'acceptedTap = true;\n      dir = -1;', 'acceptedTap = true;\n      dir = 1;'],
+  ['tap ignored during a pulse', "if (state.phase === 'ready') {", "if (state.phase === 'ready' || tapRequested) {"],
+  ['reverseBeats back beats', 'state.phaseBeatsLeft = cfg.reverseBeats - 1;', 'state.phaseBeatsLeft = cfg.reverseBeats;'],
+  ['back beats run backward', '    dir = -1;\n    state.phaseBeatsLeft -= 1;', '    dir = 1;\n    state.phaseBeatsLeft -= 1;'],
+  ['rearmBeats forward beats', '    dir = 1;\n    state.phaseBeatsLeft -= 1;', '    dir = 1;\n    state.phaseBeatsLeft -= 2;'],
+  ['rejected taps counted', 'state.counters.rejectedTaps += 1;', ''],
+  ['accepted tap beats recorded', 'state.acceptedTapBeats.push(beat);', ''],
+  // Drops, boarding and the hold (R9, R10, R11)
+  ['entries drop on their beat', 'if (entry.beat > beat) break;', 'if (entry.beat >= beat) break;'],
+  ['one drop per beat', '    break;\n  }\n\n  // 3. Movement', '  }\n\n  // 3. Movement'],
+  ['loader hold', 'if (raiderWaiting) {', 'if (false) {'],
+  ['raiders board', "if (entry.type === 'raider') {\n      const hp", 'if (false) {\n      const hp'],
+  ['raiders board with their HP', '      const hp = entry.hp === undefined ? 0 : entry.hp;', '      const hp = 2;'],
+  ['entries in schedule order', '    while (j >= 0 && entries[j].beat > e.beat) {', '    while (false) {'],
+  // Movement (R2, R8)
+  ['raiders held at cell 0', 'r.pos = Math.max(0, r.pos + dir);', 'r.pos = r.pos + dir;'],
+  ['bolts move with the belt', 'b.pos = b.pos + dir;', 'b.pos = b.pos + 1;'],
+  // Riveters, breaches, scrap and bank (R5, R6, R7)
+  ['riveter hit from the left', 'r.prevPos !== r.pos', 'r.prevPos > r.pos'],
+  ['riveter hit from the right', 'r.prevPos !== r.pos', 'r.prevPos < r.pos'],
+  // Not listed, because no game state can tell them apart (equivalent mutants):
+  // "hit only on arrival" (every raider moves every beat except one held on
+  // cell 0, and config keeps riveters off cell 0); "armed countdown only when
+  // the lever is ready" (a projected tap while not ready is rejected, which is
+  // the same as no tap).
+  ['riveterDamage per hit', 'r.hp -= cfg.riveterDamage;', 'r.hp -= cfg.riveterDamage + 1;'],
+  ['destroyed at 0 HP', 'const killed = r.hp <= 0;', 'const killed = r.hp < 0;'],
+  ['raider at the door breaches', "if (r.status === 'alive' && r.pos >= cfg.doorCell) {", 'if (false) {'],
+  ['bolt below cell 0 scrapped', 'if (b.pos < 0) {', 'if (false) {'],
+  ['bolt at the door banked', '} else if (b.pos >= cfg.doorCell) {', '} else if (false) {'],
+  ['decisive beat', "      if (state.decisiveBeat === null) state.decisiveBeat = beat;\n      events.push({ type: 'breach', beat, raiderId: r.id, pos: cfg.doorCell });", "      events.push({ type: 'breach', beat, raiderId: r.id, pos: cfg.doorCell });"],
+  // Cap and shift end (R12)
+  ['the cap ends the shift', 'if (state.capBeat !== null && beat >= state.capBeat && !isCleared(state)) {', 'if (false) {'],
+  ['raiders on the belt breach at the cap', "      state.counters.breaches += 1;\n      beatBreaches += 1;\n      events.push({ type: 'breach', beat, raiderId: r.id, pos: r.pos, atCap: true });", "      events.push({ type: 'breach', beat, raiderId: r.id, pos: r.pos, atCap: true });"],
+  ['raiders still to board breach at the cap', "      if (entry.type === 'raider') {\n        state.counters.breaches += 1;", "      if (false) {\n        state.counters.breaches += 1;"],
+  ['bolts stranded at the cap', "      b.status = 'stranded';\n", ''],
+  ['entries expire at the cap', 'entry.expiredAtCap = true;', ''],
+  ['a cleared shift ends', '  } else if (isCleared(state)) {\n    state.finished = true;', '  } else if (false) {\n    state.finished = true;'],
+  ['stopOnBreach', '} else if (state.stopOnBreach && state.counters.breaches > 0) {', '} else if (false) {'],
+  // The countdown (R10, R12)
+  ['countdown', 'state.nextDrop = projectDrop(state, false);', 'state.nextDrop = null;'],
+  ['countdown if tapped', "state.nextDropIfTapped = state.phase === 'ready' ? projectDrop(state, true) : state.nextDrop;", 'state.nextDropIfTapped = state.nextDrop;'],
+  ['countdown adds no new taps', '    tap = false;\n    if (entry.loaded)', '    if (entry.loaded)'],
+  ['countdown runs to the cap', 'const lastBeat = state.capBeat !== null ? state.capBeat : Math.max(state.beat, target.beat) + PROJECTION_LIMIT;', 'const lastBeat = state.beat + 5;'],
+  ['countdown ignores stopOnBreach', 'copy.stopOnBreach = false;', ''],
+  ['beatsUntil', 'beatsUntil: p.dropBeat - state.beat', 'beatsUntil: p.dropBeat'],
+  // Shift outcome (R14)
+  ['win needs every bolt banked', 'allBoltsBanked && workshopSafe', 'workshopSafe'],
+  ['chute-net save counts as banked', 'state.counters.banks + state.chuteNetBanks === totalBolts', 'state.counters.banks === totalBolts'],
+  ['a raider still to board is not safe', '!raiderPending && state.raiders', 'state.raiders'],
+  // IDs and wave data (R10)
+  ['explicit IDs must not repeat', 'if (taken[id]) throw new RangeError(`duplicate id "${id}"`);', ''],
+  ['generated IDs skip taken ones', 'while (taken[`${prefix}${n}`]) n++;', ''],
+  ['shift entry IDs S<shift>-<index>', 'id: idFor(e.id, `S${n}-`, i)', 'id: idFor(e.id, `S-`, i)'],
+  ['waves: beats strictly increase', 'if (e.beat <= lastBeat) errors.push', 'if (false) errors.push'],
+  ['waves: raider HP 2 to 4', 'e.hp < RAIDER_HP_MIN || e.hp > RAIDER_HP_MAX', 'e.hp < RAIDER_HP_MIN'],
+  ['waves: no duplicate IDs', 'if (seenIds[e.id]) errors.push', 'if (false) errors.push'],
+  ['config: integers', "if (!isNonNegInt((cfg as any)[key])) errors.push(`${key} must be a non-negative integer`);", ''],
+  ['config: riveter cells inside the belt', 'if (!Number.isInteger(c) || c <= cfg.loaderCell || c >= cfg.doorCell) {', 'if (false) {'],
+  ['config: shiftCount matches the waves', 'if (waves.shifts.length !== cfg.shiftCount) {', 'if (false) {'],
+  // Runs (R13)
+  ['a breach costs a heart', 'if (breached > 0) run.hearts = Math.max(0, run.hearts - breached);', ''],
+  ['one heart per breach', 'if (breached > 0) run.hearts = Math.max(0, run.hearts - breached);', 'if (breached > 0) run.hearts = Math.max(0, run.hearts - 1);'],
+  ['hearts never below 0', 'if (breached > 0) run.hearts = Math.max(0, run.hearts - breached);', 'if (breached > 0) run.hearts = run.hearts - breached;'],
+  ['out of hearts ends the shift that beat', '  if (run.hearts === 0 && !s.finished) {\n    s.finished = true;', '  if (false) {\n    s.finished = true;'],
+  ['out of hearts ends the run', "    run.phase = 'over';\n    run.result = 'out_of_hearts';", "    run.phase = 'over';\n    run.result = 'survived';"],
+  ['banks add to the wallet', 'run.wallet += banked;', ''],
+  ['banks add to the score', 'run.score += banked;', ''],
+  ['shift cap = schedule length + capExtraBeats', 'capBeat: scheduleLength(shift) + run.config.capExtraBeats,', 'capBeat: scheduleLength(shift) + run.config.capExtraBeats + 1,'],
+  ['shop after the shifts in shopAfterShifts', '} else if (run.config.shopAfterShifts.indexOf(run.shiftNumber) !== -1) {', '} else if (true) {'],
+  ['the run is survived after the last shift', '} else if (run.shiftNumber >= run.config.shiftCount) {', '} else if (run.shiftNumber > run.config.shiftCount) {'],
+  ['summaries record the shift', 'run.history.push(Object.freeze(summary));', ''],
+  // Shop and defenders (D1-D5)
+  ['shop closed outside the shop', "if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };", ''],
+  ['unknown defenders refused', "    return { ok: false, reason: 'unknown_defender' };", "    return { ok: false, reason: 'not_enough_bolts' };"],
+  ['each defender once', "if (owned) return { ok: false, reason: 'already_owned' };", ''],
+  ['prices checked', "if (run.wallet < cost) return { ok: false, reason: 'not_enough_bolts' };", ''],
+  ['prices paid', 'run.wallet -= cost;', ''],
+  ['second riveter is placed', 'if (second !== null && cells.indexOf(second) === -1) cells.push(second);', ''],
+  ['second riveter only on secondRiveterCells', 'cfg.secondRiveterCells.indexOf(cell) === -1 ||', 'false ||'],
+  ['second riveter not on a riveter', ' || cfg.riveterCells.indexOf(cell) !== -1) {', ') {'],
+  ['chute net saves a scrapped bolt', 'if (run.defenders.chuteNet && s.counters.scraps > 0 && s.chuteNetBanks === 0) {', 'if (false) {'],
+  ['chute net needs a scrap', 'if (run.defenders.chuteNet && s.counters.scraps > 0 && s.chuteNetBanks === 0) {', 'if (run.defenders.chuteNet && s.chuteNetBanks === 0) {'],
+  ['door plate adds a heart', 'run.hearts = Math.min(cfg.maxHearts, run.hearts + 1);', ''],
+  ['door plate refused at maxHearts', "if (run.hearts >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };", ''],
+  // Retry (D6)
+  ['retry restores hearts', 'run.hearts = start.hearts;', ''],
+  ['retry restores the wallet', 'run.wallet = start.wallet;', ''],
+  ['retry restores the score', 'run.score = start.score;', ''],
+  ['retry restores defenders', 'run.defenders = { ...start.defenders };', ''],
+  ['retry forgets the replayed shift', 'run.history = run.history.filter((h) => h.shiftNumber < run.shiftNumber);', ''],
+];
+
+/** Run the comparisons against a module; returns the first mismatch, or null. */
+function firstMismatch(port, size) {
+  // Cheapest first: most rules show within a few whole runs.
+  const suites = [['validation', () => validationSuite(port)], ['runs', () => runSuite(port, size)], ['waves.json loadouts', () => wavesSuite(port, size)], ['encounters', () => encounterSuite(port, size)]];
+  for (const [suite, run] of suites) {
+    try {
+      run();
+    } catch (e) {
+      return `${suite}: ${String(e.message).split('\n')[0].slice(0, 160)}`;
+    }
+  }
+  return null;
+}
+
+test('[port] removing any engine or run rule from BeltSim.ts makes the comparison fail', { skip }, async (t) => {
+  const source = fs.readFileSync(fileURLToPath(PORT), 'utf8');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-engine-rule-'));
+  const missed = [];
+  try {
+    for (const [rule, from, to] of ENGINE_RULES) {
+      const mutant = await withMutant(source, dir, rule.replace(/[^a-z0-9]+/gi, '-'), from, to);
+      const caught = firstMismatch(mutant, QUICK) || firstMismatch(mutant, FULL);
+      if (caught) t.diagnostic(`without "${rule}": ${caught}`);
+      else missed.push(rule);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual(missed, [], 'rules the comparison does not catch');
 });

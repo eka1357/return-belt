@@ -1,45 +1,82 @@
-// BeltSim.ts: a self-contained TypeScript port of the Return Belt beat engine
-// (src/sim/engine.js, stepBeat in the default 'committed' mode) for the
-// Horizon Studio spike. No imports, no timers, no randomness, no DOM. The
-// rules are in spec/rules.md; the expected results for fixtures A and B are in
-// spec/horizon/fixtures.md. test/belt-sim-port.test.mjs checks this file
-// against the JS engine beat by beat under every 10-beat tap schedule.
+// BeltSim.ts: a self-contained TypeScript port of the Return Belt rules engine
+// for Horizon Studio: the beat engine (src/sim/engine.js, committed mode) and
+// the run API (src/sim/api.js: shifts, hearts, wallet, shop, retry). No
+// imports, no timers, no randomness, no DOM. The rules are in spec/rules.md.
+// test/belt-sim-port.test.mjs checks this file against the JS engine beat by
+// beat (encounters, every wave shift, every defender loadout, whole runs with
+// purchases and retries), and removes each rule from it in turn to prove the
+// comparison catches it.
 //
-// Uses only plain ES2017-style code and type annotations (no enums, no
-// namespaces, no parameter properties, no structuredClone), so it should paste
-// into any TypeScript environment as is.
+// Uses only ES2017-level code plus type annotations: no enums, namespaces,
+// parameter properties, `??`, `?.` or structuredClone, and its own stable
+// sort, so it should paste into any TypeScript environment as is.
 //
-// HOW PRESENTATION CODE USES IT
-//   1. const belt = createBelt(FIXTURE_A);       // or your own setup
-//   2. Keep one boolean, `tapPending`. The Reverse button sets it to true.
-//   3. Every BEAT_MS (1,200 ms), on your timer:
-//        const record = stepBeat(belt, tapPending);
-//        tapPending = false;                      // taps are never queued
-//      A tap made while the readout shows beat N is the tap for beat N + 1.
-//      A tap during a pulse is rejected by the engine (record.rejectedTap).
-//   4. After each stepBeat, read only `belt` and `record`, and redraw from
-//      them. Never move items yourself:
-//        belt.beat, belt.direction, belt.phase, belt.phaseBeatsLeft,
-//        belt.raiders[i].pos / .hp / .status, belt.bolts[i].pos / .status,
-//        belt.entries[i].loaded (still in the loader if false),
-//        belt.counters.banks / .scraps / .breaches / .hits / .kills,
-//        record.events (hit, bank, scrap, breach, load, spawn, hold) for
-//        effects and the "last event" readout.
-//      An item is on the belt while status is 'alive' (raider) or 'on_belt'
-//      (bolt). pos is the cell 0..6; prevPos is where it was before this beat,
-//      so you can animate prevPos -> pos over the next beat.
-//   5. Stop the timer when belt.finished is true (endReason 'cleared' or
-//      'cap').
+// Not ported: the `free_toggle` diagnostic mode (a test-harness mode outside
+// the design, never in the game), the harness encounters' text labels and
+// shuffled playlist, and evaluateOutcome's English summary strings.
+// Not yet ported: the Dec 1 decisions in PR #9 (door plate bought twice,
+// heartCapacity, par and stars, Overtime keys). They follow once #9 merges.
+//
+// HOW PRESENTATION CODE USES IT: A WHOLE RUN
+//   const run = createRun({}, WAVES, seed);   // WAVES: data/waves.json, pasted in
+//   Keep one boolean, tapPending. The Reverse button sets it to true.
+//   Every config.beatMs (1,200 ms) while run.phase === 'shift':
+//     const record = stepRun(run, tapPending);
+//     tapPending = false;                      // taps are never queued
+//   Then redraw from run and record only; never move items yourself:
+//     run.hearts, run.wallet, run.score, run.shiftNumber, run.defenders,
+//     the belt in run.shift (see THE BELT below), record.events for effects.
+//   When a shift ends, stepRun moves the run on by itself:
+//     run.phase 'shop'  -> show the shop: buyDefender(run, id, { cell }) gives
+//                          { ok } or { ok: false, reason }; then
+//                          startNextShift(run).
+//     run.phase 'over'  -> run.result is 'survived' or 'out_of_hearts'.
+//     run.history[run.history.length - 1] is the summary of the shift just
+//     played (the shift-end screen); evaluateShift(run) returns the same.
+//   retryShift(run) puts hearts, wallet, score and defenders back to the start
+//   of the current shift and replays it from beat 0.
+//
+// THE BELT (run.shift, or a belt of your own from createBelt(FIXTURE_A))
+//   stepBeat(belt, tap) plays one beat of a bare belt and returns its record
+//   (stepRun calls it for you). A tap made while the readout shows beat N is
+//   the tap for beat N + 1; a tap during a pulse is rejected (record.rejectedTap).
+//     belt.beat, belt.direction, belt.phase, belt.phaseBeatsLeft (the lever),
+//     belt.raiders[i].pos / .prevPos / .hp / .maxHp / .status,
+//     belt.bolts[i].pos / .prevPos / .status,
+//     belt.entries[i].loaded (false: still waiting in the loader),
+//     belt.counters.banks / .scraps / .breaches / .hits / .kills,
+//     belt.capBeat (the shift's last beat), belt.finished, belt.endReason,
+//     getNextLoadInfo(belt, armed) for the loader countdown: the next entry and
+//       beatsUntil it drops (armed = true: if Reverse is tapped now), or null.
+//   An item is on the belt while its status is 'alive' (raider) or 'on_belt'
+//   (bolt). Animate prevPos -> pos over the next beat.
 
+// ---------- config ----------
+
+export interface DefenderCosts {
+  secondRiveter: number;
+  chuteNet: number;
+  doorPlate: number;
+}
+
+/** Every tunable number in the game (spec/rules.md, Config). */
 export interface BeltConfig {
   cellCount: number; // cells 0..cellCount-1
   loaderCell: number; // entries drop here; the chute is below it
-  riveterCells: number[];
+  riveterCells: number[]; // riveters before any defender is bought
   doorCell: number; // raiders here breach, bolts here bank
   reverseBeats: number; // backward beats per pulse
   rearmBeats: number; // forward beats after a pulse before the lever is ready
   riveterDamage: number;
   beatMs: number; // presentation only: the engine has no clock
+  testBeatMs: number; // presentation only
+  startingHearts: number;
+  maxHearts: number;
+  shiftCount: number; // shifts in a run; the waves must have exactly this many
+  capExtraBeats: number; // a shift ends at the latest on beat (schedule length + this)
+  shopAfterShifts: number[]; // shift numbers (1-based) followed by a shop
+  secondRiveterCells: number[]; // where the second riveter may go
+  costs: DefenderCosts; // prices in bolts
 }
 
 export const DEFAULT_BELT_CONFIG: BeltConfig = {
@@ -51,20 +88,114 @@ export const DEFAULT_BELT_CONFIG: BeltConfig = {
   rearmBeats: 2,
   riveterDamage: 1,
   beatMs: 1200,
+  testBeatMs: 900,
+  startingHearts: 3,
+  maxHearts: 5,
+  shiftCount: 5,
+  capExtraBeats: 20,
+  shopAfterShifts: [1, 2, 3, 4],
+  secondRiveterCells: [1, 2, 4, 5],
+  costs: { secondRiveter: 8, chuteNet: 5, doorPlate: 6 },
 };
+
+export interface ConfigOverrides {
+  cellCount?: number;
+  loaderCell?: number;
+  riveterCells?: number[];
+  doorCell?: number;
+  reverseBeats?: number;
+  rearmBeats?: number;
+  riveterDamage?: number;
+  beatMs?: number;
+  testBeatMs?: number;
+  startingHearts?: number;
+  maxHearts?: number;
+  shiftCount?: number;
+  capExtraBeats?: number;
+  shopAfterShifts?: number[];
+  secondRiveterCells?: number[];
+  costs?: Partial<DefenderCosts>;
+}
+
+function isNonNegInt(v: unknown): boolean {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0;
+}
+
+/** Merge overrides over the defaults and check them; throws RangeError like config.js. */
+export function resolveConfig(overrides: ConfigOverrides = {}): BeltConfig {
+  const d = DEFAULT_BELT_CONFIG;
+  const o = overrides as { [key: string]: any };
+  const pick = (key: string): any => (o[key] === undefined && !(key in o) ? (d as any)[key] : o[key]);
+  const cfg: BeltConfig = {
+    cellCount: pick('cellCount'),
+    loaderCell: pick('loaderCell'),
+    riveterCells: pick('riveterCells').slice(),
+    doorCell: pick('doorCell'),
+    reverseBeats: pick('reverseBeats'),
+    rearmBeats: pick('rearmBeats'),
+    riveterDamage: pick('riveterDamage'),
+    beatMs: pick('beatMs'),
+    testBeatMs: pick('testBeatMs'),
+    startingHearts: pick('startingHearts'),
+    maxHearts: pick('maxHearts'),
+    shiftCount: pick('shiftCount'),
+    capExtraBeats: pick('capExtraBeats'),
+    shopAfterShifts: pick('shopAfterShifts').slice(),
+    secondRiveterCells: pick('secondRiveterCells').slice(),
+    costs: { ...d.costs, ...(overrides.costs || {}) },
+  };
+  const errors: string[] = [];
+  const intKeys = [
+    'cellCount', 'loaderCell', 'doorCell', 'reverseBeats', 'rearmBeats', 'riveterDamage',
+    'beatMs', 'testBeatMs', 'startingHearts', 'maxHearts', 'shiftCount', 'capExtraBeats',
+  ];
+  for (const key of intKeys) {
+    if (!isNonNegInt((cfg as any)[key])) errors.push(`${key} must be a non-negative integer`);
+  }
+  for (const key of Object.keys(cfg.costs)) {
+    if (!isNonNegInt((cfg.costs as any)[key])) errors.push(`costs.${key} must be a non-negative integer`);
+  }
+  if (cfg.doorCell !== cfg.cellCount - 1) errors.push('doorCell must be the last cell (cellCount - 1)');
+  if (cfg.loaderCell !== 0) errors.push('loaderCell must be 0 (the chute is below cell 0)');
+  if (cfg.reverseBeats < 1) errors.push('reverseBeats must be at least 1');
+  if (cfg.startingHearts > cfg.maxHearts) errors.push('startingHearts must not exceed maxHearts');
+  for (const c of cfg.riveterCells.concat(cfg.secondRiveterCells)) {
+    if (!Number.isInteger(c) || c <= cfg.loaderCell || c >= cfg.doorCell) {
+      errors.push(`riveter cell ${c} must be strictly between loaderCell and doorCell`);
+    }
+  }
+  if (errors.length) throw new RangeError(`Invalid config: ${errors.join('; ')}`);
+  return cfg;
+}
+
+function copyConfig(c: BeltConfig): BeltConfig {
+  return {
+    ...c,
+    riveterCells: c.riveterCells.slice(),
+    shopAfterShifts: c.shopAfterShifts.slice(),
+    secondRiveterCells: c.secondRiveterCells.slice(),
+    costs: { ...c.costs },
+  };
+}
+
+// ---------- belt state ----------
 
 export type Direction = 1 | -1; // 1 = forward (toward the door), -1 = backward
 export type LeverPhase = 'ready' | 'reversing' | 'rearming';
 export type RaiderStatus = 'alive' | 'killed' | 'breached';
 export type BoltStatus = 'on_belt' | 'banked' | 'scrapped' | 'stranded';
+export type EndReason = 'cleared' | 'cap' | 'breach_stop' | 'out_of_hearts';
 
 export interface Raider {
   id: string;
   pos: number;
   prevPos: number;
   hp: number;
+  maxHp: number;
   status: RaiderStatus;
+  hitsTaken: number;
   endBeat: number | null;
+  spawnedOnBeat: number | null; // null: on the belt from the start
 }
 
 export interface Bolt {
@@ -72,6 +203,7 @@ export interface Bolt {
   pos: number;
   prevPos: number;
   status: BoltStatus;
+  loadedOnBeat: number; // 0: on the belt from the start
   endBeat: number | null;
 }
 
@@ -82,7 +214,7 @@ export interface Entry {
   type: 'bolt' | 'raider';
   hp?: number; // raiders only
   loaded: boolean;
-  expiredAtCap: boolean;
+  expiredAtCap: boolean; // the cap came before it could drop
 }
 
 export type BeltEvent =
@@ -104,19 +236,36 @@ export interface Counters {
   rejectedTaps: number;
 }
 
+/** The countdown projection: the beat the next entry drops if nothing else is tapped. */
+export interface DropProjection {
+  id: string;
+  type: 'bolt' | 'raider';
+  beat: number; // its scheduled beat
+  dropBeat: number; // the beat it actually drops
+}
+
 export interface BeltState {
   config: BeltConfig;
   capBeat: number | null; // last beat a shift may run; null = no cap
+  stopOnBreach: boolean; // test-harness option: end the shift on the first breach
   beat: number; // beats played so far
   phase: LeverPhase;
   phaseBeatsLeft: number;
   direction: Direction; // direction of the last beat played
   raiders: Raider[];
   bolts: Bolt[];
-  entries: Entry[];
+  entries: Entry[]; // schedule order
   counters: Counters;
+  acceptedTapBeats: number[];
+  rejectedTapBeats: number[];
+  decisiveBeat: number | null; // first beat with a breach or a scrap
   finished: boolean;
-  endReason: null | 'cleared' | 'cap';
+  endReason: EndReason | null;
+  nextDrop: DropProjection | null;
+  nextDropIfTapped: DropProjection | null;
+  chuteNetBanks: number; // 0 or 1, set at the end of a run's shift
+  shiftNumber: number | null; // in a run: 1-based shift number
+  shiftId: string | null;
 }
 
 /** What one beat did. Mirrors one entry of the JS engine's beatLog. */
@@ -129,57 +278,164 @@ export interface BeatRecord {
   phaseBefore: LeverPhase;
   phaseAfter: LeverPhase;
   phaseBeatsLeftAfter: number;
+  hits: number;
+  breaches: number;
+  scraps: number;
+  banks: number;
   events: BeltEvent[];
   raiders: { id: string; prevPos: number; pos: number; hp: number; status: RaiderStatus }[];
   bolts: { id: string; prevPos: number; pos: number; status: BoltStatus }[];
 }
 
-/** Starting layout. Every item needs an id, unique across the setup. */
+/**
+ * Starting layout. IDs are optional; missing ones are generated as in the
+ * engine (R1, B1, L1, E1 by kind and index, skipping IDs already taken).
+ * `loads` are bolt drops (the harness encounters' legacy form of entries).
+ */
 export interface BeltSetup {
-  raiders?: { id: string; pos: number; hp: number }[];
-  bolts?: { id: string; pos: number }[];
-  entries?: { id: string; beat: number; type: 'bolt' | 'raider'; hp?: number }[];
+  raiders?: { id?: string; pos: number; hp: number; maxHp?: number }[];
+  bolts?: { id?: string; pos: number }[];
+  loads?: { id?: string; beat: number }[];
+  entries?: { id?: string; beat: number; type: 'bolt' | 'raider'; hp?: number }[];
   capBeat?: number | null;
-  config?: Partial<BeltConfig>;
+  stopOnBreach?: boolean;
+  config?: ConfigOverrides;
+}
+
+/**
+ * IDs are unique by construction. Explicit IDs are kept and must not repeat; a
+ * generated ID is prefix + 1-based index, bumped to the next free number.
+ */
+export function createIdAssigner(explicitIds: (string | undefined)[]): (id: string | undefined, prefix: string, idx: number) => string {
+  const taken: { [id: string]: boolean } = Object.create(null); // no inherited keys
+  for (const id of explicitIds) {
+    if (!id) continue;
+    if (taken[id]) throw new RangeError(`duplicate id "${id}"`);
+    taken[id] = true;
+  }
+  return (explicitId, prefix, idx) => {
+    if (explicitId) return explicitId;
+    let n = idx + 1;
+    while (taken[`${prefix}${n}`]) n++;
+    taken[`${prefix}${n}`] = true;
+    return `${prefix}${n}`;
+  };
+}
+
+/** Stable sort by beat (insertion sort: the same order in every runtime). */
+function sortByBeat(entries: Entry[]): void {
+  for (let i = 1; i < entries.length; i++) {
+    const e = entries[i];
+    let j = i - 1;
+    while (j >= 0 && entries[j].beat > e.beat) {
+      entries[j + 1] = entries[j];
+      j--;
+    }
+    entries[j + 1] = e;
+  }
 }
 
 export function createBelt(setup: BeltSetup): BeltState {
-  const config: BeltConfig = { ...DEFAULT_BELT_CONFIG, ...(setup.config || {}) };
-  const entries: Entry[] = (setup.entries || []).map((e) => {
-    const entry: Entry = { id: e.id, beat: e.beat, type: e.type, loaded: false, expiredAtCap: false };
-    if (e.type === 'raider') entry.hp = e.hp;
-    return entry;
+  const config = resolveConfig(setup.config || {});
+  const raidersIn = setup.raiders || [];
+  const boltsIn = setup.bolts || [];
+  const loadsIn = setup.loads || [];
+  const entriesIn = setup.entries || [];
+  const ids: (string | undefined)[] = [];
+  for (const x of raidersIn) ids.push(x.id);
+  for (const x of boltsIn) ids.push(x.id);
+  for (const x of loadsIn) ids.push(x.id);
+  for (const x of entriesIn) ids.push(x.id);
+  const idFor = createIdAssigner(ids);
+
+  const raiders: Raider[] = raidersIn.map((r, idx) => ({
+    id: idFor(r.id, 'R', idx),
+    pos: r.pos,
+    prevPos: r.pos,
+    hp: r.hp,
+    maxHp: r.maxHp === undefined ? r.hp : r.maxHp,
+    status: 'alive' as RaiderStatus,
+    hitsTaken: 0,
+    endBeat: null,
+    spawnedOnBeat: null,
+  }));
+  const bolts: Bolt[] = boltsIn.map((b, idx) => ({
+    id: idFor(b.id, 'B', idx),
+    pos: b.pos,
+    prevPos: b.pos,
+    status: 'on_belt' as BoltStatus,
+    loadedOnBeat: 0,
+    endBeat: null,
+  }));
+  const entries: Entry[] = [];
+  loadsIn.forEach((l, idx) => {
+    entries.push({ id: idFor(l.id, 'L', idx), beat: l.beat, type: 'bolt', loaded: false, expiredAtCap: false });
   });
-  // Schedule order: by beat, ties in the order given (Array.prototype.sort is stable).
-  entries.sort((a, b) => a.beat - b.beat);
-  return {
+  entriesIn.forEach((e, idx) => {
+    const entry: Entry = { id: idFor(e.id, 'E', idx), beat: e.beat, type: e.type, loaded: false, expiredAtCap: false };
+    if (e.type === 'raider') entry.hp = e.hp;
+    entries.push(entry);
+  });
+  sortByBeat(entries);
+
+  const state: BeltState = {
     config,
     capBeat: setup.capBeat === undefined ? null : setup.capBeat,
+    stopOnBreach: Boolean(setup.stopOnBreach),
     beat: 0,
     phase: 'ready',
     phaseBeatsLeft: 0,
     direction: 1,
-    raiders: (setup.raiders || []).map((r) => ({
-      id: r.id, pos: r.pos, prevPos: r.pos, hp: r.hp, status: 'alive' as RaiderStatus, endBeat: null,
-    })),
-    bolts: (setup.bolts || []).map((b) => ({
-      id: b.id, pos: b.pos, prevPos: b.pos, status: 'on_belt' as BoltStatus, endBeat: null,
-    })),
+    raiders,
+    bolts,
     entries,
     counters: { hits: 0, kills: 0, breaches: 0, banks: 0, scraps: 0, acceptedTaps: 0, rejectedTaps: 0 },
+    acceptedTapBeats: [],
+    rejectedTapBeats: [],
+    decisiveBeat: null,
     finished: false,
     endReason: null,
+    nextDrop: null,
+    nextDropIfTapped: null,
+    chuteNetBanks: 0,
+    shiftNumber: null,
+    shiftId: null,
+  };
+  updateDropProjection(state);
+  return state;
+}
+
+/** A deep copy, for snapshots or to try something out without touching the belt. */
+export function cloneBelt(s: BeltState): BeltState {
+  return {
+    ...s,
+    config: copyConfig(s.config),
+    raiders: s.raiders.map((r) => ({ ...r })),
+    bolts: s.bolts.map((b) => ({ ...b })),
+    entries: s.entries.map((e) => ({ ...e })),
+    counters: { ...s.counters },
+    acceptedTapBeats: s.acceptedTapBeats.slice(),
+    rejectedTapBeats: s.rejectedTapBeats.slice(),
+    nextDrop: s.nextDrop ? { ...s.nextDrop } : null,
+    nextDropIfTapped: s.nextDropIfTapped ? { ...s.nextDropIfTapped } : null,
   };
 }
 
 /**
  * Play one beat. `tapRequested` is whether the player tapped Reverse since the
  * previous beat. Order inside a beat (spec/rules.md): direction, drops,
- * movement, riveter hits, breaches, scrap and bank, cap, end check.
- * Mutates `state` and returns what happened. Does nothing once finished.
+ * movement, riveter hits, breaches, scrap and bank, cap, end check; then the
+ * countdown is recomputed. Mutates `state` and returns what happened. Does
+ * nothing once finished.
  */
 export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | null {
   if (state.finished) return null;
+  const record = playBeat(state, tapRequested);
+  updateDropProjection(state);
+  return record;
+}
+
+function playBeat(state: BeltState, tapRequested: boolean): BeatRecord {
   const cfg = state.config;
   const beat = state.beat + 1;
   const phaseBefore = state.phase;
@@ -230,8 +486,14 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
     }
   }
   state.direction = dir;
-  if (acceptedTap) state.counters.acceptedTaps += 1;
-  if (rejectedTap) state.counters.rejectedTaps += 1;
+  if (acceptedTap) {
+    state.counters.acceptedTaps += 1;
+    state.acceptedTapBeats.push(beat);
+  }
+  if (rejectedTap) {
+    state.counters.rejectedTaps += 1;
+    state.rejectedTapBeats.push(beat);
+  }
 
   const events: BeltEvent[] = [];
 
@@ -251,10 +513,13 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
     entry.loaded = true;
     if (entry.type === 'raider') {
       const hp = entry.hp === undefined ? 0 : entry.hp;
-      state.raiders.push({ id: entry.id, pos: cfg.loaderCell, prevPos: cfg.loaderCell, hp, status: 'alive', endBeat: null });
+      state.raiders.push({
+        id: entry.id, pos: cfg.loaderCell, prevPos: cfg.loaderCell, hp, maxHp: hp,
+        status: 'alive', hitsTaken: 0, endBeat: null, spawnedOnBeat: beat,
+      });
       events.push({ type: 'spawn', beat, raiderId: entry.id, pos: cfg.loaderCell, hp });
     } else {
-      state.bolts.push({ id: entry.id, pos: cfg.loaderCell, prevPos: cfg.loaderCell, status: 'on_belt', endBeat: null });
+      state.bolts.push({ id: entry.id, pos: cfg.loaderCell, prevPos: cfg.loaderCell, status: 'on_belt', loadedOnBeat: beat, endBeat: null });
       events.push({ type: 'load', beat, boltId: entry.id, pos: cfg.loaderCell });
     }
     break;
@@ -274,11 +539,17 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
   }
 
   // 4 and 5. Riveter hits (R5), then breaches (R6), raider by raider.
+  let beatHits = 0;
+  let beatBreaches = 0;
+  let beatScraps = 0;
+  let beatBanks = 0;
   for (const r of state.raiders) {
     if (r.status !== 'alive') continue;
     if (cfg.riveterCells.indexOf(r.pos) !== -1 && r.prevPos !== r.pos) {
       r.hp -= cfg.riveterDamage;
+      r.hitsTaken += 1;
       state.counters.hits += 1;
+      beatHits += 1;
       const killed = r.hp <= 0;
       if (killed) {
         r.status = 'killed';
@@ -291,6 +562,8 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
       r.status = 'breached';
       r.endBeat = beat;
       state.counters.breaches += 1;
+      beatBreaches += 1;
+      if (state.decisiveBeat === null) state.decisiveBeat = beat;
       events.push({ type: 'breach', beat, raiderId: r.id, pos: cfg.doorCell });
     }
   }
@@ -302,11 +575,14 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
       b.status = 'scrapped';
       b.endBeat = beat;
       state.counters.scraps += 1;
+      beatScraps += 1;
+      if (state.decisiveBeat === null) state.decisiveBeat = beat;
       events.push({ type: 'scrap', beat, boltId: b.id, pos: b.pos });
     } else if (b.pos >= cfg.doorCell) {
       b.status = 'banked';
       b.endBeat = beat;
       state.counters.banks += 1;
+      beatBanks += 1;
       events.push({ type: 'bank', beat, boltId: b.id, pos: cfg.doorCell });
     }
   }
@@ -321,6 +597,7 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
       r.status = 'breached';
       r.endBeat = beat;
       state.counters.breaches += 1;
+      beatBreaches += 1;
       events.push({ type: 'breach', beat, raiderId: r.id, pos: r.pos, atCap: true });
     }
     for (const entry of state.entries) {
@@ -328,6 +605,7 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
       entry.expiredAtCap = true;
       if (entry.type === 'raider') {
         state.counters.breaches += 1;
+        beatBreaches += 1;
         events.push({ type: 'breach', beat, raiderId: entry.id, pos: null, atCap: true });
       }
     }
@@ -336,19 +614,12 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
       b.status = 'stranded';
       b.endBeat = beat;
     }
+    if (beatBreaches > 0 && state.decisiveBeat === null) state.decisiveBeat = beat;
   }
 
   // 8. End check (R12).
   state.beat = beat;
-  if (capped) {
-    state.finished = true;
-    state.endReason = 'cap';
-  } else if (isCleared(state)) {
-    state.finished = true;
-    state.endReason = 'cleared';
-  }
-
-  return {
+  const record: BeatRecord = {
     beat,
     tapRequested: Boolean(tapRequested),
     acceptedTap,
@@ -357,10 +628,25 @@ export function stepBeat(state: BeltState, tapRequested: boolean): BeatRecord | 
     phaseBefore,
     phaseAfter: state.phase,
     phaseBeatsLeftAfter: state.phaseBeatsLeft,
+    hits: beatHits,
+    breaches: beatBreaches,
+    scraps: beatScraps,
+    banks: beatBanks,
     events,
     raiders: state.raiders.map((r) => ({ id: r.id, prevPos: r.prevPos, pos: r.pos, hp: r.hp, status: r.status })),
     bolts: state.bolts.map((b) => ({ id: b.id, prevPos: b.prevPos, pos: b.pos, status: b.status })),
   };
+  if (capped) {
+    state.finished = true;
+    state.endReason = 'cap';
+  } else if (isCleared(state)) {
+    state.finished = true;
+    state.endReason = 'cleared';
+  } else if (state.stopOnBreach && state.counters.breaches > 0) {
+    state.finished = true;
+    state.endReason = 'breach_stop';
+  }
+  return record;
 }
 
 /** Every entry dropped and nothing left on the belt. */
@@ -371,7 +657,504 @@ function isCleared(state: BeltState): boolean {
   return true;
 }
 
-// ---------- fixtures and the debug-button report ----------
+// ---------- the loader countdown (R10, R12) ----------
+// The engine runs a copy of itself forward with no new taps (a running pulse
+// plays out) until the next entry in schedule order drops, or the cap. A shift
+// with no cap stops PROJECTION_LIMIT beats past the entry's own beat. A breach
+// that would stop the shift does not end the projection.
+
+const PROJECTION_LIMIT = 1000;
+
+function projectDrop(state: BeltState, tapFirstBeat: boolean): DropProjection | null {
+  if (state.finished) return null;
+  let targetIndex = -1;
+  for (let i = 0; i < state.entries.length; i++) {
+    if (!state.entries[i].loaded && !state.entries[i].expiredAtCap) {
+      targetIndex = i;
+      break;
+    }
+  }
+  if (targetIndex === -1) return null;
+  const target = state.entries[targetIndex];
+  const copy = cloneBelt(state);
+  copy.stopOnBreach = false;
+  const entry = copy.entries[targetIndex]; // followed by its place, never its ID
+  const lastBeat = state.capBeat !== null ? state.capBeat : Math.max(state.beat, target.beat) + PROJECTION_LIMIT;
+  let tap = tapFirstBeat;
+  while (!copy.finished && copy.beat < lastBeat) {
+    playBeat(copy, tap);
+    tap = false;
+    if (entry.loaded) return { id: target.id, type: target.type, beat: target.beat, dropBeat: copy.beat };
+  }
+  return null;
+}
+
+function updateDropProjection(state: BeltState): void {
+  state.nextDrop = projectDrop(state, false);
+  // A tap is only taken while the lever is ready.
+  state.nextDropIfTapped = state.phase === 'ready' ? projectDrop(state, true) : state.nextDrop;
+}
+
+export interface NextLoadInfo {
+  id: string;
+  type: 'bolt' | 'raider';
+  beat: number;
+  beatsUntil: number; // beats from now until it drops (1 = on the next beat)
+}
+
+/** The countdown: the next entry and when it drops, or null. armedTap: if Reverse is tapped now. */
+export function getNextLoadInfo(state: BeltState, armedTap: boolean = false): NextLoadInfo | null {
+  if (state.finished) return null;
+  const p = armedTap ? state.nextDropIfTapped : state.nextDrop;
+  if (!p) return null;
+  return { id: p.id, type: p.type, beat: p.beat, beatsUntil: p.dropBeat - state.beat };
+}
+
+// ---------- shift outcome (R14) ----------
+
+export interface BeltOutcome {
+  totalBolts: number;
+  win: boolean;
+  finished: boolean;
+  endReason: EndReason | null;
+  workshopSafe: boolean;
+  allBoltsBanked: boolean;
+  breaches: number;
+  banks: number;
+  scraps: number;
+  hits: number;
+  kills: number;
+  acceptedTaps: number;
+  rejectedTaps: number;
+  acceptedTapBeats: number[];
+  rejectedTapBeats: number[];
+  beatsElapsed: number;
+  decisiveBeat: number;
+}
+
+export function evaluateOutcome(state: BeltState): BeltOutcome {
+  let totalBolts = 0;
+  for (const b of state.bolts) if (b.loadedOnBeat === 0) totalBolts++;
+  for (const e of state.entries) if (e.type === 'bolt') totalBolts++;
+  let raiderPending = false;
+  for (const e of state.entries) if (e.type === 'raider' && !e.loaded) raiderPending = true;
+  const workshopSafe =
+    state.counters.breaches === 0 && !raiderPending && state.raiders.every((r) => r.status === 'killed');
+  // A bolt the chute net saved at shift end counts as banked (D4).
+  const allBoltsBanked = state.counters.banks + state.chuteNetBanks === totalBolts;
+  const win =
+    state.finished && state.endReason === 'cleared' && state.counters.breaches === 0 && allBoltsBanked && workshopSafe;
+  let decisiveBeat = state.decisiveBeat;
+  if (decisiveBeat === null) {
+    let latest = -1;
+    for (const r of state.raiders) if (r.endBeat !== null && r.endBeat > latest) latest = r.endBeat;
+    for (const b of state.bolts) if (b.endBeat !== null && b.endBeat > latest) latest = b.endBeat;
+    decisiveBeat = latest >= 0 ? latest : state.beat;
+  }
+  const c = state.counters;
+  return {
+    totalBolts,
+    win,
+    finished: state.finished,
+    endReason: state.endReason,
+    workshopSafe,
+    allBoltsBanked,
+    breaches: c.breaches,
+    banks: c.banks,
+    scraps: c.scraps,
+    hits: c.hits,
+    kills: c.kills,
+    acceptedTaps: c.acceptedTaps,
+    rejectedTaps: c.rejectedTaps,
+    acceptedTapBeats: state.acceptedTapBeats.slice(),
+    rejectedTapBeats: state.rejectedTapBeats.slice(),
+    beatsElapsed: state.beat,
+    decisiveBeat,
+  };
+}
+
+// ---------- wave data (data/waves.json) ----------
+
+export interface WaveEntry {
+  beat: number; // 1-based beat within the shift; strictly increasing
+  type: 'bolt' | 'raider';
+  hp?: number; // raiders only: 2 to 4
+  id?: string; // default "S<shift>-<index>"
+}
+
+export interface WaveShift {
+  id: string;
+  note?: string;
+  entries: WaveEntry[];
+}
+
+export interface Waves {
+  version: number; // 1
+  shifts: WaveShift[];
+}
+
+export const RAIDER_HP_MIN = 2;
+export const RAIDER_HP_MAX = 4;
+
+function isPlainObject(v: unknown): boolean {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function hasOwn(o: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(o, key);
+}
+
+/** The problems with a waves object, as waves.js reports them; empty when valid. */
+export function validateWaves(waves: unknown): string[] {
+  const errors: string[] = [];
+  if (!isPlainObject(waves)) return ['waves must be an object'];
+  const w = waves as { [key: string]: any };
+  for (const key of Object.keys(w)) {
+    if (key !== 'version' && key !== 'shifts') errors.push(`waves has unknown key "${key}"`);
+  }
+  if (w.version !== 1) errors.push('version must be 1');
+  if (!Array.isArray(w.shifts) || w.shifts.length === 0) {
+    errors.push('shifts must be a non-empty array');
+    return errors;
+  }
+  const shifts: any[] = w.shifts;
+  for (let s = 0; s < shifts.length; s++) {
+    const shift = shifts[s];
+    const at = `shifts[${s}]`;
+    if (!isPlainObject(shift)) {
+      errors.push(`${at} must be an object`);
+      continue;
+    }
+    for (const key of Object.keys(shift)) {
+      if (key !== 'id' && key !== 'note' && key !== 'entries') errors.push(`${at} has unknown key "${key}"`);
+    }
+    if (typeof shift.id !== 'string' || shift.id === '') errors.push(`${at}.id must be a non-empty string`);
+    if (shift.note !== undefined && typeof shift.note !== 'string') errors.push(`${at}.note must be a string`);
+    if (!Array.isArray(shift.entries)) {
+      errors.push(`${at}.entries must be an array`);
+      continue;
+    }
+    let lastBeat = 0;
+    const seenIds: { [id: string]: boolean } = Object.create(null);
+    const entries: any[] = shift.entries;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const eat = `${at}.entries[${i}]`;
+      if (!isPlainObject(e)) {
+        errors.push(`${eat} must be an object`);
+        continue;
+      }
+      for (const key of Object.keys(e)) {
+        if (key !== 'beat' && key !== 'type' && key !== 'hp' && key !== 'id') errors.push(`${eat} has unknown key "${key}"`);
+      }
+      if (!Number.isInteger(e.beat) || e.beat < 1) {
+        errors.push(`${eat}.beat must be an integer >= 1`);
+      } else {
+        if (e.beat <= lastBeat) errors.push(`${eat}.beat must be greater than the previous entry's beat (no two entries share a beat)`);
+        lastBeat = e.beat;
+      }
+      if (e.type === 'raider') {
+        if (!Number.isInteger(e.hp) || e.hp < RAIDER_HP_MIN || e.hp > RAIDER_HP_MAX) {
+          errors.push(`${eat}.hp must be an integer from ${RAIDER_HP_MIN} to ${RAIDER_HP_MAX}`);
+        }
+      } else if (e.type === 'bolt') {
+        if (hasOwn(e, 'hp')) errors.push(`${eat}: bolts have no hp`);
+      } else {
+        errors.push(`${eat}.type must be "bolt" or "raider"`);
+      }
+      if (e.id !== undefined && (typeof e.id !== 'string' || e.id === '')) {
+        errors.push(`${eat}.id must be a non-empty string`);
+      } else if (e.id !== undefined) {
+        if (seenIds[e.id]) errors.push(`${eat}: duplicate id "${e.id}" in this shift`);
+        seenIds[e.id] = true;
+      }
+    }
+  }
+  return errors;
+}
+
+/** Length of a shift's schedule: the beat of its last entry (0 if empty). */
+export function scheduleLength(shift: WaveShift): number {
+  let max = 0;
+  for (const e of shift.entries) if (e.beat > max) max = e.beat;
+  return max;
+}
+
+// ---------- runs (R13), shop and defenders (D1-D7) ----------
+
+export type DefenderId = 'secondRiveter' | 'chuteNet' | 'doorPlate';
+
+export interface Defenders {
+  secondRiveterCell: number | null; // null until bought
+  chuteNet: boolean;
+  doorPlate: boolean;
+}
+
+export interface RunValues {
+  hearts: number;
+  wallet: number;
+  score: number;
+  defenders: Defenders;
+}
+
+export interface ShiftSummary {
+  shiftNumber: number;
+  shiftId: string;
+  ended: boolean;
+  endReason: EndReason | null;
+  beats: number;
+  capBeat: number;
+  banks: number;
+  chuteNetBanks: number;
+  scraps: number;
+  breaches: number; // includes raiders left (or still to board) at the cap
+  kills: number;
+  hits: number;
+  acceptedTaps: number;
+  rejectedTaps: number;
+  acceptedTapBeats: number[];
+  heartsAfter: number;
+  walletAfter: number;
+  scoreAfter: number;
+}
+
+export interface RunState {
+  config: BeltConfig;
+  waves: Waves;
+  seed: number; // stored for seeded content; the rules use no randomness
+  phase: 'shift' | 'shop' | 'over';
+  result: null | 'survived' | 'out_of_hearts';
+  shiftNumber: number; // 1-based number of the current (or last) shift
+  hearts: number;
+  wallet: number; // bolts to spend; carries over between shifts
+  score: number; // bolts banked this run; spending never lowers it
+  defenders: Defenders;
+  shift: BeltState; // the belt of the current shift
+  shiftStart: RunValues; // what retryShift restores
+  history: ShiftSummary[]; // one frozen summary per finished shift
+}
+
+function snapshotRunValues(run: RunState): RunValues {
+  return { hearts: run.hearts, wallet: run.wallet, score: run.score, defenders: { ...run.defenders } };
+}
+
+function riveterCellsFor(config: BeltConfig, defenders: Defenders): number[] {
+  const cells = config.riveterCells.slice();
+  const second = defenders.secondRiveterCell;
+  if (second !== null && cells.indexOf(second) === -1) cells.push(second);
+  return cells.sort((a, b) => a - b);
+}
+
+function buildShiftState(run: RunState): BeltState {
+  const n = run.shiftNumber;
+  const shift = run.waves.shifts[n - 1];
+  // Generated IDs ("S<shift>-<index>") skip any ID the wave already uses.
+  const idFor = createIdAssigner(shift.entries.map((e) => e.id));
+  const entries = shift.entries.map((e, i) => {
+    const entry: { id: string; beat: number; type: 'bolt' | 'raider'; hp?: number } = { id: idFor(e.id, `S${n}-`, i), beat: e.beat, type: e.type };
+    if (e.type === 'raider') entry.hp = e.hp;
+    return entry;
+  });
+  const state = createBelt({
+    entries,
+    config: { ...copyConfig(run.config), riveterCells: riveterCellsFor(run.config, run.defenders) },
+    capBeat: scheduleLength(shift) + run.config.capExtraBeats,
+  });
+  state.shiftNumber = n;
+  state.shiftId = shift.id;
+  state.chuteNetBanks = 0;
+  return state;
+}
+
+function beginShift(run: RunState): void {
+  run.shiftStart = snapshotRunValues(run);
+  run.shift = buildShiftState(run);
+  run.phase = 'shift';
+}
+
+function summarize(run: RunState): ShiftSummary {
+  const s = run.shift;
+  return {
+    shiftNumber: s.shiftNumber === null ? run.shiftNumber : s.shiftNumber,
+    shiftId: s.shiftId === null ? '' : s.shiftId,
+    ended: s.finished,
+    endReason: s.endReason,
+    beats: s.beat,
+    capBeat: s.capBeat === null ? 0 : s.capBeat,
+    banks: s.counters.banks,
+    chuteNetBanks: s.chuteNetBanks,
+    scraps: s.counters.scraps,
+    breaches: s.counters.breaches,
+    kills: s.counters.kills,
+    hits: s.counters.hits,
+    acceptedTaps: s.counters.acceptedTaps,
+    rejectedTaps: s.counters.rejectedTaps,
+    acceptedTapBeats: s.acceptedTapBeats.slice(),
+    heartsAfter: run.hearts,
+    walletAfter: run.wallet,
+    scoreAfter: run.score,
+  };
+}
+
+function finishShift(run: RunState): void {
+  const s = run.shift;
+  // Chute net (D4): the first bolt scrapped this shift is banked at shift end.
+  if (run.defenders.chuteNet && s.counters.scraps > 0 && s.chuteNetBanks === 0) {
+    s.chuteNetBanks = 1;
+    run.wallet += 1;
+    run.score += 1;
+  }
+  if (run.hearts === 0) s.endReason = 'out_of_hearts';
+  // Frozen: later purchases or retries never rewrite a finished shift.
+  const summary = summarize(run);
+  Object.freeze(summary.acceptedTapBeats);
+  run.history.push(Object.freeze(summary));
+
+  if (run.hearts === 0) {
+    run.phase = 'over';
+    run.result = 'out_of_hearts';
+  } else if (run.shiftNumber >= run.config.shiftCount) {
+    run.phase = 'over';
+    run.result = 'survived';
+  } else if (run.config.shopAfterShifts.indexOf(run.shiftNumber) !== -1) {
+    run.phase = 'shop';
+  } else {
+    run.shiftNumber += 1;
+    beginShift(run);
+  }
+}
+
+/** Start a run: resolve the config, check the waves, start shift 1. Throws RangeError like api.js. */
+export function createRun(config: ConfigOverrides, waves: Waves, seed: number): RunState {
+  const cfg = resolveConfig(config || {});
+  const errors = validateWaves(waves);
+  if (errors.length) throw new RangeError(`Invalid waves: ${errors.join('; ')}`);
+  if (waves.shifts.length !== cfg.shiftCount) {
+    throw new RangeError(`waves has ${waves.shifts.length} shifts but config.shiftCount is ${cfg.shiftCount}`);
+  }
+  const defenders: Defenders = { secondRiveterCell: null, chuteNet: false, doorPlate: false };
+  const run: RunState = {
+    config: cfg,
+    waves: JSON.parse(JSON.stringify(waves)),
+    seed: Number(seed) >>> 0,
+    phase: 'shift',
+    result: null,
+    shiftNumber: 1,
+    hearts: cfg.startingHearts,
+    wallet: 0,
+    score: 0,
+    defenders,
+    shift: createBelt({}), // replaced by beginShift
+    shiftStart: { hearts: 0, wallet: 0, score: 0, defenders: { ...defenders } },
+    history: [],
+  };
+  beginShift(run);
+  return run;
+}
+
+/**
+ * Play one beat of the current shift (api.js stepBeat). Breaches cost hearts,
+ * banks add to wallet and score, and when the shift ends the run moves to the
+ * shop, the next shift or 'over'. Returns the beat's record, or null unless
+ * the run is in a shift.
+ */
+export function stepRun(run: RunState, tapRequested: boolean): BeatRecord | null {
+  if (run.phase !== 'shift') return null;
+  const s = run.shift;
+  const breachesBefore = s.counters.breaches;
+  const banksBefore = s.counters.banks;
+  const record = stepBeat(s, Boolean(tapRequested));
+  const banked = s.counters.banks - banksBefore;
+  run.wallet += banked;
+  run.score += banked;
+  const breached = s.counters.breaches - breachesBefore;
+  if (breached > 0) run.hearts = Math.max(0, run.hearts - breached);
+  if (run.hearts === 0 && !s.finished) {
+    s.finished = true;
+    s.endReason = 'out_of_hearts';
+  }
+  if (s.finished) finishShift(run);
+  return record;
+}
+
+/** A tap policy: before each beat, tap or not. An array is read by beat index (truthy = tap on beat i+1). */
+export type TapPolicy = ((shift: BeltState, nextBeat: number) => boolean) | (boolean | number)[];
+
+/** Play the current shift to its end; returns its summary. */
+export function runShift(run: RunState, tapPolicy: TapPolicy): ShiftSummary {
+  if (run.phase !== 'shift') throw new Error(`runShift needs phase "shift", not "${run.phase}"`);
+  const s = run.shift;
+  while (!s.finished) {
+    const nextBeat = s.beat + 1;
+    const tap =
+      typeof tapPolicy === 'function' ? Boolean(tapPolicy(s, nextBeat)) : Boolean(tapPolicy && tapPolicy[nextBeat - 1]);
+    stepRun(run, tap);
+  }
+  return run.history[run.history.length - 1];
+}
+
+/** The current shift's summary, or the recorded (frozen) one once it has ended. */
+export function evaluateShift(run: RunState): ShiftSummary {
+  if (run.shift.finished) {
+    for (const h of run.history) if (h.shiftNumber === run.shiftNumber) return h;
+  }
+  return summarize(run);
+}
+
+export type BuyResult = { ok: true } | { ok: false; reason: string };
+
+/** Buy a defender in the shop (D1-D5). `cell` is required for the second riveter. */
+export function buyDefender(run: RunState, defender: string, options: { cell?: number } = {}): BuyResult {
+  const cfg = run.config;
+  if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };
+  if (defender !== 'secondRiveter' && defender !== 'chuteNet' && defender !== 'doorPlate') {
+    return { ok: false, reason: 'unknown_defender' };
+  }
+  const owned =
+    defender === 'secondRiveter' ? run.defenders.secondRiveterCell !== null : run.defenders[defender as 'chuteNet' | 'doorPlate'];
+  if (owned) return { ok: false, reason: 'already_owned' };
+  const cost = cfg.costs[defender as DefenderId];
+  if (run.wallet < cost) return { ok: false, reason: 'not_enough_bolts' };
+
+  if (defender === 'secondRiveter') {
+    const cell = options.cell;
+    if (cell === undefined || cfg.secondRiveterCells.indexOf(cell) === -1 || cfg.riveterCells.indexOf(cell) !== -1) {
+      return { ok: false, reason: 'invalid_cell' };
+    }
+    run.defenders.secondRiveterCell = cell;
+  } else if (defender === 'doorPlate') {
+    if (run.hearts >= cfg.maxHearts) return { ok: false, reason: 'hearts_full' };
+    run.defenders.doorPlate = true;
+    run.hearts = Math.min(cfg.maxHearts, run.hearts + 1);
+  } else {
+    run.defenders.chuteNet = true;
+  }
+  run.wallet -= cost;
+  return { ok: true };
+}
+
+/** Leave the shop and start the next shift. */
+export function startNextShift(run: RunState): RunState {
+  if (run.phase !== 'shop') throw new Error(`startNextShift needs phase "shop", not "${run.phase}"`);
+  run.shiftNumber += 1;
+  beginShift(run);
+  return run;
+}
+
+/** Restore hearts, wallet, score and defenders to the start of the current shift and replay it (D6). */
+export function retryShift(run: RunState): RunState {
+  const start = run.shiftStart;
+  run.hearts = start.hearts;
+  run.wallet = start.wallet;
+  run.score = start.score;
+  run.defenders = { ...start.defenders };
+  run.history = run.history.filter((h) => h.shiftNumber < run.shiftNumber);
+  run.result = null;
+  beginShift(run);
+  return run;
+}
+
+// ---------- spike fixtures and the debug-button report ----------
 
 /** Fixture A: a 1-HP raider on cell 4, a bolt on cell 1. */
 export const FIXTURE_A: BeltSetup = {
@@ -434,12 +1217,7 @@ export function fixtureReport(): string {
   for (const { name, setup, taps } of FIXTURE_CASES) {
     const b = runFixture(setup, taps);
     const c = b.counters;
-    // Win (R14): cleared, no breach, every raider killed, every bolt banked.
-    const win =
-      b.endReason === 'cleared' &&
-      c.breaches === 0 &&
-      b.raiders.every((r) => r.status === 'killed') &&
-      b.bolts.every((x) => x.status === 'banked');
+    const win = evaluateOutcome(b).win;
     const tapText = taps.length === 0 ? 'no tap' : (taps.length === 1 ? 'tap ' : 'taps ') + taps.join(',');
     lines.push(
       `${name} ${tapText}: beats ${b.beat}, banks ${c.banks}, scraps ${c.scraps}, breaches ${c.breaches}, kills ${c.kills}  ${win ? 'WIN' : 'LOSE'}`,

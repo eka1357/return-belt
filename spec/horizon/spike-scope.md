@@ -63,8 +63,9 @@ belt and every scheduled drop has happened. Stop the timer there.
 - Hearts, run over, retries beyond the fixture restart, score carry-over.
 - Menus, title, hints, tutorial text, shift-end screens, stars and par.
 - Waves from `data/waves.json` (fixture W is a frozen copy of one old shift, not
-  read from that file), and the shift cap. The port (`BeltSim.ts`) already handles the cap and is tested
-  on it, but the spike never reaches it.
+  read from that file), and the shift cap. The port (`BeltSim.ts`) already handles the cap, waves, hearts,
+  the shop, defenders and retries (the whole engine; see rules.md, Horizon port),
+  but the spike never uses them.
 - The drop countdown (R10).
 - Haptics, accessibility settings, safe-area layout rules from `spec/design.md`.
 
