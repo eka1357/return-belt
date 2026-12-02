@@ -111,9 +111,13 @@ shopWalletIcon.innerHTML = boltIconMarkup(26);
 shiftEndBoltIcon.innerHTML = boltIconMarkup(36);
 runEndBoltIcon.innerHTML = boltIconMarkup(40);
 
+const DEFAULT_WAVES_URL = './data/waves.json';
+const VARIANT_WAVES_URL = './data/waves-b.json';
+
 const uiState = {
   screen: 'title', // 'title' | 'gameplay' | 'shift-end' | 'shop' | 'run-end'
-  waves: null,
+  waveSets: [],
+  nextWaveSetIndex: 0,
   run: null,
   beatMs: 1200,
   prevSnapshot: null,
@@ -159,15 +163,18 @@ function renderSoundToggle() {
 
 function readUrlOptions() {
   const params = new URLSearchParams(window.location.search);
-  let wavesUrl = './data/waves.json';
+  let wavesUrl = DEFAULT_WAVES_URL;
+  let hasCustomWavesUrl = false;
   const wavesParam = params.get('waves');
   if (wavesParam && (wavesParam.startsWith('./') || wavesParam.startsWith('/')) && !wavesParam.includes('..')) {
     wavesUrl = wavesParam;
+    hasCustomWavesUrl = true;
   }
   const beatParam = Number(params.get('beatMs'));
   const paceParam = params.get('pace');
   return {
     wavesUrl,
+    hasCustomWavesUrl,
     beatMsOverride: Number.isFinite(beatParam) && beatParam >= 150 ? beatParam : null,
     fastPace: paceParam === 'fast',
     seed: Number(params.get('seed')) || 101,
@@ -218,9 +225,12 @@ function buildConfigForWaves(waves, urlOpts) {
 
 function startNewRun({ anchorSec = null, freshStart = false } = {}) {
   clearScheduledUi();
+  if (uiState.waveSets.length === 0) return;
   const urlOpts = readUrlOptions();
-  const config = buildConfigForWaves(uiState.waves, urlOpts);
-  uiState.run = createRun(config, uiState.waves, urlOpts.seed);
+  const activeWaves = uiState.waveSets[uiState.nextWaveSetIndex % uiState.waveSets.length];
+  uiState.nextWaveSetIndex = (uiState.nextWaveSetIndex + 1) % uiState.waveSets.length;
+  const config = buildConfigForWaves(activeWaves, urlOpts);
+  uiState.run = createRun(config, activeWaves, urlOpts.seed);
   uiState.beatMs = uiState.run.config.beatMs;
   uiState.shift1HintDismissed = false;
   uiState.placingRiveter = false;
@@ -1108,7 +1118,7 @@ if (titleSoundBtn) {
 }
 
 playBtn.addEventListener('click', async () => {
-  if (!uiState.waves || uiState.startingRun) return;
+  if (uiState.waveSets.length === 0 || uiState.startingRun) return;
   uiState.startingRun = true;
   gameAudio.unlock();
   try {
@@ -1166,7 +1176,7 @@ runEndRetryBtn.addEventListener('click', () => {
 });
 
 runEndNewRunBtn.addEventListener('click', async () => {
-  if (!uiState.waves || uiState.startingRun) return;
+  if (uiState.waveSets.length === 0 || uiState.startingRun) return;
   clearScheduledUi();
   uiState.startingRun = true;
   gameAudio.unlock();
@@ -1180,6 +1190,17 @@ runEndNewRunBtn.addEventListener('click', async () => {
 
 errorReloadBtn.addEventListener('click', () => window.location.reload());
 
+async function tryLoadOptionalWaves(url) {
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const waves = await res.json();
+    return validateWaves(waves).length === 0 ? waves : null;
+  } catch {
+    return null;
+  }
+}
+
 // ==================== BOOT ====================
 async function boot() {
   renderSoundToggle();
@@ -1191,12 +1212,20 @@ async function boot() {
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} loading ${urlOpts.wavesUrl}`);
     }
-    const waves = await res.json();
-    const errors = validateWaves(waves);
+    const wavesA = await res.json();
+    const errors = validateWaves(wavesA);
     if (errors.length > 0) {
       throw new Error(`Invalid waves: ${errors.join('; ')}`);
     }
-    uiState.waves = waves;
+    const waveSets = [wavesA];
+    if (!urlOpts.hasCustomWavesUrl) {
+      const wavesB = await tryLoadOptionalWaves(VARIANT_WAVES_URL);
+      if (wavesB) {
+        waveSets.push(wavesB);
+      }
+    }
+    uiState.waveSets = waveSets;
+    uiState.nextWaveSetIndex = 0;
     setScreen('title');
     uiState.rafId = requestAnimationFrame(animationLoop);
   } catch (err) {
