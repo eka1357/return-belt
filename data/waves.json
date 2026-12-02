@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "shifts": [
+    {
+      "id": "placeholder-fixture-a",
+      "note": "Placeholder that proves the format. Reproduces fixture A: a 2-HP raider boards on beat 1, takes a riveter hit on beat 3 and stands on cell 4 with 1 HP after beat 4, when the bolt dropped on beat 4 stands on cell 1. Shift beat 4+k equals fixture beat k. Of all single taps, only shift beat 6 (fixture beat 2) saves both.",
+      "entries": [
+        { "beat": 1, "type": "raider", "hp": 2 },
+        { "beat": 4, "type": "bolt" }
+      ]
+    }
+  ]
+}

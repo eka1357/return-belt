@@ -149,10 +149,12 @@ export function findWinningSingleTapBeats(encounter, maxCandidateBeat = 6, maxBe
   return winners;
 }
 
-export function evaluatePoliciesOnEncounter(encounter, maxBeats = beatLimitFor(encounter)) {
+// `runOptions` go to runSchedule as they are, for example { capBeat } to run
+// the bots under the engine's shift cap (R12) as the harness runs the player.
+export function evaluatePoliciesOnEncounter(encounter, maxBeats = beatLimitFor(encounter), runOptions = {}) {
   const results = {};
   for (const [id, policy] of Object.entries(BASELINE_POLICIES)) {
-    const { outcome } = runSchedule(encounter, policy.fn, { maxBeats });
+    const { outcome } = runSchedule(encounter, policy.fn, { ...runOptions, maxBeats });
     results[id] = {
       id,
       label: policy.label,
@@ -183,9 +185,11 @@ export function evaluateAllEncountersSummary() {
 }
 
 // The bots get the same beat budget as the player: the encounter's own limit
-// (beatLimitFor), unless the caller passes the limit the run actually had.
+// (beatLimitFor), unless the caller passes the limit the run actually had. The
+// harness passes that limit to the engine as capBeat, so a raider still on the
+// belt at the cap breaches (R12); the bots run under the same cap.
 export function compareRunAgainstBaselines(encounter, runOutcome, maxBeats = beatLimitFor(encounter)) {
-  const baselines = evaluatePoliciesOnEncounter(encounter, maxBeats);
+  const baselines = evaluatePoliciesOnEncounter(encounter, maxBeats, { capBeat: maxBeats });
   const lastSafe = baselines.last_safe_raider;
   const beatsLastSafe =
     runOutcome.breaches < lastSafe.breaches ||

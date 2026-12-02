@@ -172,7 +172,8 @@ test("U3 and U4: bots are judged at each encounter's own 10-beat limit, so telem
       assert.ok(b.acceptedTapBeats.every((beat) => beat <= 10), `${id} ${b.id} tapped after beat 10: ${b.acceptedTapBeats}`);
     }
     // Every other entry point that runs or judges an encounter uses the same limit.
-    assert.deepEqual(evaluatePoliciesOnEncounter(enc), cmp.baselines);
+    // The bots run under the same engine cap the harness gives the player (capBeat = limit).
+    assert.deepEqual(evaluatePoliciesOnEncounter(enc, beatLimitFor(enc), { capBeat: beatLimitFor(enc) }), cmp.baselines);
     assert.equal(runSchedule(enc, () => true).state.beat, 10, `${id}: runSchedule defaults to the encounter limit`);
   }
   // Encounters without their own limit use the harness default, 20 beats.
