@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/eka1357/return-belt/data/waves.schema.json",
   "title": "Return Belt waves",
-  "description": "Shift schedules for Return Belt. Entries drop on the loader cell (cell 0) at the start of their beat. Rules: spec/rules.md. Enforced in code by validateWaves() in src/sim/waves.js; keep both in sync. JSON Schema cannot express 'beats strictly increasing' or 'entry ids unique within a shift'; validateWaves() checks both.",
+  "description": "Shift schedules for Return Belt. Entries drop on the loader cell (cell 0) at the start of their beat. Rules: spec/rules.md. Enforced in code by validateWaves() in src/sim/waves.js; keep both in sync. JSON Schema cannot express 'beats strictly increasing', 'entry ids unique within a shift' or 'parBolts at most the shift's bolt entries'; validateWaves() checks all three.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "shifts"],
@@ -22,6 +22,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "note": { "type": "string" },
+        "parBolts": { "type": "integer", "minimum": 0, "description": "Optional. Bolts banked in the solver's best result for this shift with no defenders bought (par never has a breach). At most the shift's bolt entries. Used for stars: spec/rules.md S1." },
         "entries": {
           "type": "array",
           "description": "Sorted by beat, strictly increasing: no two entries share a beat.",

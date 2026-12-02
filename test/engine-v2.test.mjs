@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import * as v1 from './fixtures/engine-v1.js';
 import { cloneSnapshot, createInitialState, evaluateOutcome, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
-import { DEFAULT_CONFIG, resolveConfig } from '../src/sim/config.js';
+import { DEFAULT_CONFIG, OVERTIME_HP_CAP, resolveConfig } from '../src/sim/config.js';
 import { validateWaves } from '../src/sim/waves.js';
 import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor } from '../src/sim/encounters.js';
 import { BASELINE_POLICIES, compareRunAgainstBaselines, evaluatePoliciesOnEncounter, findWinningSingleTapBeats } from '../src/sim/policies.js';
@@ -129,9 +129,20 @@ test('[config] defaults are the prototype values and every constant is overridab
     capExtraBeats: 20,
     shopAfterShifts: [1, 2, 3, 4],
     secondRiveterCells: [1, 2, 4, 5],
-    costs: { secondRiveter: 8, chuteNet: 5, doorPlate: 6 },
+    costs: { secondRiveter: 8, chuteNet: 5, doorPlate: 6, secondDoorPlate: 9 },
+    overtimeHpBonus: 1,
+    overtimeBeatMs: 900,
   });
   assert.ok(Object.isFrozen(DEFAULT_CONFIG));
+  // Overtime keys (P1): overridable, checked like every other number; the HP cap is 5.
+  assert.deepEqual(
+    [resolveConfig({ overtimeHpBonus: 2 }).overtimeHpBonus, resolveConfig({ overtimeBeatMs: 800 }).overtimeBeatMs],
+    [2, 800],
+  );
+  assert.throws(() => resolveConfig({ overtimeHpBonus: -1 }), /overtimeHpBonus/);
+  assert.throws(() => resolveConfig({ overtimeBeatMs: 1.5 }), /overtimeBeatMs/);
+  assert.equal(OVERTIME_HP_CAP, 5);
+  assert.equal(api.OVERTIME_HP_CAP, 5);
   assert.equal(resolveConfig({ costs: { chuteNet: 2 } }).costs.secondRiveter, 8, 'partial costs keep other defaults');
   assert.throws(() => resolveConfig({ riveterCells: [6] }), /riveter cell 6/);
   assert.throws(() => resolveConfig({ doorCell: 5 }), /doorCell/);
@@ -363,17 +374,48 @@ test('[defender] chute net: costs 5, banks the first scrapped bolt of each shift
   assert.equal(api.runShift(run, noTaps).chuteNetBanks, 0, 'no scrap, nothing to save');
 });
 
-test('[defender] door plate: costs 6, +1 heart up to 5, bought once', () => {
-  const run = runToShopWith(12, [shiftOf(bolts(1), 's2')]);
+test('[defender] door plate: buyable twice, 6 then 9 bolts, each +1 max heart and +1 heart, never above 5', () => {
+  const run = runToShopWith(17, [shiftOf(bolts(1), 's2'), shiftOf(bolts(1), 's3')], { shopAfterShifts: [1, 2] });
+  assert.deepEqual([run.hearts, run.heartCapacity], [3, 3]);
   assert.deepEqual(api.buyDefender(run, 'doorPlate'), { ok: true });
-  assert.equal(run.hearts, 4);
-  assert.equal(run.wallet, 6);
+  assert.deepEqual([run.hearts, run.heartCapacity, run.wallet, run.defenders.doorPlates], [4, 4, 11, 1]);
+  assert.deepEqual(api.buyDefender(run, 'doorPlate'), { ok: true }, 'the second plate, same shop');
+  assert.deepEqual([run.hearts, run.heartCapacity, run.wallet, run.defenders.doorPlates], [5, 5, 2, 2]);
   assert.deepEqual(api.buyDefender(run, 'doorPlate'), { ok: false, reason: 'already_owned' });
-  assert.equal(run.hearts, 4);
+  assert.deepEqual([run.hearts, run.wallet], [5, 2]);
 
+  // The second plate costs 9: with 8 bolts left after the first it is refused.
+  const short = runToShopWith(14, [shiftOf(bolts(1), 's2')]);
+  assert.deepEqual(api.buyDefender(short, 'doorPlate'), { ok: true });
+  assert.equal(short.wallet, 8);
+  assert.deepEqual(api.buyDefender(short, 'doorPlate'), { ok: false, reason: 'not_enough_bolts' });
+  assert.deepEqual([short.hearts, short.wallet, short.defenders.doorPlates], [4, 8, 1]);
+
+  // A plate raises max hearts even after a breach: 2 of 3 hearts -> 3 of 4.
+  const hurt = api.createRun(
+    { shiftCount: 2, shopAfterShifts: [1] },
+    wavesOf(shiftOf([{ beat: 1, type: 'raider', hp: 4 }, ...bolts(2, 3, 4, 5, 6, 7)], 's1'), shiftOf(bolts(1), 's2')),
+    1,
+  );
+  api.runShift(hurt, noTaps);
+  assert.deepEqual([hurt.hearts, hurt.heartCapacity, hurt.wallet], [2, 3, 6]);
+  assert.deepEqual(api.buyDefender(hurt, 'doorPlate'), { ok: true });
+  assert.deepEqual([hurt.hearts, hurt.heartCapacity], [3, 4]);
+
+  // Never above maxHearts (5): from 4, the first plate fills it and the second is refused.
+  const four = runToShopWith(15, [shiftOf(bolts(1), 's2')], { startingHearts: 4 });
+  assert.deepEqual(api.buyDefender(four, 'doorPlate'), { ok: true });
+  assert.deepEqual([four.hearts, four.heartCapacity], [5, 5]);
+  assert.deepEqual(api.buyDefender(four, 'doorPlate'), { ok: false, reason: 'hearts_full' });
+  assert.equal(four.wallet, 9, 'a refused purchase costs nothing');
   const full = runToShopWith(6, [shiftOf(bolts(1), 's2')], { startingHearts: 5 });
   assert.deepEqual(api.buyDefender(full, 'doorPlate'), { ok: false, reason: 'hearts_full' });
-  assert.equal(full.wallet, 6, 'a refused purchase costs nothing');
+  assert.equal(full.wallet, 6);
+
+  // Costs come from config.
+  const cheap = runToShopWith(3, [shiftOf(bolts(1), 's2')], { costs: { doorPlate: 1, secondDoorPlate: 2 } });
+  assert.deepEqual([api.buyDefender(cheap, 'doorPlate'), api.buyDefender(cheap, 'doorPlate')], [{ ok: true }, { ok: true }]);
+  assert.equal(cheap.wallet, 0);
 });
 
 test('[defender] the shop refuses purchases when closed, unaffordable or unknown; costs come from config', () => {
@@ -399,6 +441,7 @@ test('[session] retryShift restores hearts, wallet, score and defenders to the s
   assert.notDeepEqual({ hearts: run.hearts, wallet: run.wallet, score: run.score }, start);
   api.retryShift(run);
   assert.deepEqual({ hearts: run.hearts, wallet: run.wallet, score: run.score }, start);
+  assert.equal(run.heartCapacity, 3);
   assert.equal(run.phase, 'shift');
   assert.equal(run.shift.beat, 0);
   assert.equal(run.history.length, 1, 'the retried shift drops out of history');
@@ -796,6 +839,63 @@ test('[data] validateWaves rejects duplicate explicit IDs in a shift', () => {
   const dup = wavesOf(shiftOf([{ beat: 1, type: 'bolt', id: 'x' }, { beat: 2, type: 'raider', hp: 2, id: 'x' }]));
   assert.match(validateWaves(dup).join(), /duplicate id "x"/);
   assert.deepEqual(validateWaves(wavesOf(shiftOf([{ beat: 1, type: 'bolt', id: 'x' }]), shiftOf([{ beat: 1, type: 'bolt', id: 'x' }]))), [], 'IDs are per shift');
+});
+
+// ---------- par and stars (S1) ----------
+
+test('[S1] stars: 1 for no breach, 2 for at least par - 2 bolts, 3 for at least par; chute-net saves count as banked', () => {
+  const summary = (banks, breaches, chuteNetBanks = 0) => ({ banks, breaches, chuteNetBanks });
+  const stars = (s, par) => api.evaluateStars(s, par).stars;
+  // Par 5: 3 stars from 5 bolts, 2 from 3 or 4, 1 below 3.
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map((b) => stars(summary(b, 0), 5)), [1, 1, 1, 2, 2, 3, 3]);
+  // Any breach: no stars, however many bolts.
+  assert.deepEqual([0, 5, 9].map((b) => stars(summary(b, 1), 5)), [0, 0, 0]);
+  // The chute net's save counts: 4 at the door + 1 saved = par 5.
+  assert.equal(stars(summary(4, 0, 1), 5), 3);
+  assert.equal(stars(summary(2, 0, 1), 5), 2);
+  // Small pars: the 2-star line never goes below 0.
+  assert.deepEqual([stars(summary(0, 0), 0), stars(summary(0, 0), 1), stars(summary(0, 0), 2)], [3, 2, 2]);
+  // The thresholds come back for the shift-end screen.
+  assert.deepEqual(api.evaluateStars(summary(4, 0, 1), 7), {
+    stars: 2, banked: 5, noBreach: true, parBolts: 7, twoStarBolts: 5, threeStarBolts: 7,
+  });
+  // No par yet: only the first star.
+  assert.deepEqual(api.evaluateStars(summary(9, 0)), {
+    stars: 1, banked: 9, noBreach: true, parBolts: null, twoStarBolts: null, threeStarBolts: null,
+  });
+  assert.equal(stars(summary(9, 0), null), 1);
+  assert.throws(() => api.evaluateStars(summary(1, 0), -1), /parBolts/);
+  assert.throws(() => api.evaluateStars(summary(1, 0), 2.5), /parBolts/);
+});
+
+test('[S1] stars from a played shift: evaluateStars reads runShift summaries, chute net included', () => {
+  // Shift 2: tap on beat 1 scraps the beat-1 and beat-2 bolts; the net saves one.
+  const waves = wavesOf(shiftOf(bolts(1, 2, 3, 4, 5), 's1'), { ...shiftOf(bolts(1, 2, 3), 's2'), parBolts: 3 });
+  assert.deepEqual(validateWaves(waves), []);
+  const run = api.createRun({ shiftCount: 2, shopAfterShifts: [1] }, waves, 1);
+  const s1 = api.runShift(run, noTaps);
+  assert.equal(api.evaluateStars(s1, run.waves.shifts[0].parBolts).stars, 1, 'no par on shift 1');
+  assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: true });
+  api.startNextShift(run);
+  const s2 = api.runShift(run, [1]);
+  assert.deepEqual([s2.banks, s2.chuteNetBanks, s2.breaches], [1, 1, 0]);
+  const result = api.evaluateStars(s2, run.waves.shifts[1].parBolts);
+  assert.deepEqual([result.banked, result.stars], [2, 2]);
+  assert.equal(api.evaluateStars(api.evaluateShift(run), 3).stars, 2, 'same from evaluateShift');
+});
+
+test('[data] parBolts is optional per shift: an integer from 0 to the shift\'s bolt entries', () => {
+  const withPar = (parBolts, entries = bolts(1, 2, 3)) => wavesOf({ ...shiftOf(entries), parBolts });
+  assert.deepEqual(validateWaves(withPar(0)), []);
+  assert.deepEqual(validateWaves(withPar(3)), []);
+  assert.deepEqual(validateWaves(wavesOf(shiftOf(bolts(1)))), [], 'no parBolts is fine');
+  assert.match(validateWaves(withPar(4)).join(), /parBolts \(4\) must not exceed the shift's 3 bolt entries/);
+  assert.match(validateWaves(withPar(1, [{ beat: 1, type: 'raider', hp: 2 }])).join(), /must not exceed the shift's 0 bolt entries/);
+  for (const bad of [-1, 1.5, '2', null]) {
+    assert.match(validateWaves(withPar(bad)).join(), /parBolts must be an integer >= 0/, String(bad));
+  }
+  // Overtime raises HP at run time only: wave data still stops at 4 HP.
+  assert.match(validateWaves(wavesOf(shiftOf([{ beat: 1, type: 'raider', hp: 5 }]))).join(), /hp must be an integer from 2 to 4/);
 });
 
 test('[R12] harness runs: the engine\'s own cap (capBeat = the encounter\'s limit) ends every run, with finished and endReason right at the cap', () => {

@@ -12,6 +12,7 @@ test('api.js exports the run/shift contract', () => {
     'buyDefender',
     'startNextShift',
     'retryShift',
+    'evaluateStars',
   ]) {
     assert.equal(typeof api[name], 'function', `api.${name} must be a function`);
   }
@@ -19,4 +20,5 @@ test('api.js exports the run/shift contract', () => {
   assert.equal(api.stepBeat.length, 2, 'stepBeat(state, tapRequested)');
   assert.equal(api.runShift.length, 2, 'runShift(state, tapPolicy)');
   assert.equal(api.evaluateShift.length, 1, 'evaluateShift(state)');
+  assert.equal(api.evaluateStars.length, 2, 'evaluateStars(shiftResult, parBolts)');
 });
