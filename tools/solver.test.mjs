@@ -1,6 +1,7 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import test from 'node:test';
 import { performance } from 'node:perf_hooks';
+import { buyDefender, createRun, runShift, startNextShift } from '../src/sim/api.js';
 import { runSchedule } from '../src/sim/engine.js';
 import { ENCOUNTERS } from '../src/sim/encounters.js';
 import { verifyAll1024Schedules } from '../src/sim/policies.js';
@@ -40,18 +41,68 @@ test('solver uses the playtest limit unless the caller overrides it', () => {
 test('shift gate, equipment at cap, and shared optimal placement including ties', () => {
   const wave = { shift: 2, bolts: [{ pos: 0 }, { pos: 0 }], raiders: [{ pos: 2, hp: 1 }] };
   const a = analyze(wave, { maxBeats: 1 });
-  assert.equal(a.byCell[1].breaches, 0);
+  assert.equal(solve(wave, { maxBeats: 1, cell: 1 }).breaches, 0);
   assert.equal(runBot(wave, () => true, { net: true, maxBeats: 1 }).banks, 1);
   assert.ok(a.flags.includes('FAIL: par needs no taps'));
   assert.ok(a.flags.includes('FAIL: forward reaches par'));
   assert.deepEqual(shiftFlags(1, a.par, a.rows), []);
-  assert.ok(equipmentFlags([a]).includes('plate: no effect'));
   const base = { breaches: 0, banks: 0, taps: 0 };
   const worse = { ...base, breaches: 1 };
-  const shift = good => ({ par: worse, net: worse, plate: worse, riveter: base,
-    byCell: Object.fromEntries([1, 2, 4, 5].map(c => [c, good.includes(c) ? base : worse])) });
+  const group = good => [null, 1, 2, 4, 5].map(cell => ({
+    platePars: Array(3).fill(good.includes(cell) ? base : worse),
+  }));
+  const shift = good => [group(good), group(good)];
+  assert.ok(equipmentFlags([shift([1, 2])]).includes('plate: no effect'));
   assert.match(equipmentFlags([shift([1, 2]), shift([2, 4])]).join('\n'), /common best: 2\)/);
   assert.doesNotMatch(equipmentFlags([shift([1]), shift([4])]).join('\n'), /cell choice/);
+  const interaction = [[group([]), group([2])]];
+  assert.ok(!equipmentFlags(interaction).includes('net: no effect'));
+  assert.ok(!equipmentFlags(interaction).includes('riveter: no effect'));
+  const secondPlateOnly = shift([]);
+  secondPlateOnly[1][1].platePars[2] = base;
+  assert.deepEqual(equipmentFlags([secondPlateOnly]), ['riveter cell choice: no effect (common best: 1)']);
+});
+
+test('buying the second plate lets a forward-only run bank a bolt after four breaches', () => {
+  const wave = { id: 'four-breaches', entries: [
+    ...[1, 2, 3, 4].map(beat => ({ beat, type: 'raider', hp: 4 })), { beat: 12, type: 'bolt' },
+  ] };
+  const scores = [0, 1, 2].map(doorPlates => runBot(wave, () => false, { doorPlates }));
+  assert.deepEqual(scores.map(s => [s.breaches, s.banks]), [[3, 0], [4, 0], [4, 1]]);
+});
+
+test('loadout pars match exhaustive paid-shop runs, including net saves and stranded cargo', () => {
+  const setup = { id: 'shop', entries: [1, 2].map(beat => ({ type: 'bolt', beat })) };
+  const wave = { id: 'held', entries: [{ type: 'raider', beat: 1, hp: 2 }, { type: 'bolt', beat: 3 }] };
+  for (const cell of [null, 1, 2, 4, 5]) {
+    for (const net of [false, true]) {
+      const run = createRun({ shiftCount: 2, capExtraBeats: 5, costs: { secondRiveter: 1, chuteNet: 1 } },
+        { version: 1, shifts: [setup, wave] }, 0);
+      runShift(run, []);
+      if (cell) assert.ok(buyDefender(run, 'secondRiveter', { cell }).ok);
+      if (net) assert.ok(buyDefender(run, 'chuteNet').ok);
+      startNextShift(run);
+      const maxBeats = run.shift.capBeat;
+      const par = solve(wave, { cell, net, maxBeats });
+      let best, maxStranded = 0;
+      for (let mask = 0; mask < 2 ** maxBeats; mask++) {
+        const copy = structuredClone(run);
+        const s = runShift(copy, (_, b) => mask & (1 << (b - 1)));
+        const score = { breaches: s.breaches, banks: s.banks + s.chuteNetBanks, taps: s.acceptedTaps };
+        const order = best ? compare(score, best) : -1;
+        if (order < 0) {
+          best = score;
+          maxStranded = 0;
+        }
+        if (order <= 0) maxStranded = Math.max(maxStranded, copy.shift.bolts.filter(b => b.status === 'stranded').length);
+      }
+      const witness = runShift(run, (_, b) => par.schedule.includes(b));
+      assert.equal(compare(par, best), 0);
+      assert.equal(par.stranded, maxStranded);
+      assert.deepEqual([witness.breaches, witness.banks + witness.chuteNetBanks, witness.acceptedTapBeats],
+        [par.breaches, par.banks, par.schedule]);
+    }
+  }
 });
 
 test('60-beat shift solves within ten seconds', t => {
