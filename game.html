@@ -344,7 +344,7 @@
           </div>
         </header>
 
-        <!-- Interactive Belt Preview (with glowing legal riveter placement slots) -->
+        <!-- Interactive Belt Preview (with glowing legal riveter placement & move slots) -->
         <div class="shop-preview-wrap" id="shopPreviewWrap">
           <svg
             id="shopBeltSvg"
@@ -354,6 +354,19 @@
             aria-label="Workshop belt preview for defender placement"
           ></svg>
         </div>
+
+        <!-- Next-Shift Preview (arrival-order raiders + bolt count + single-line tip) -->
+        <section class="next-shift-preview" id="shopNextPreview" aria-label="Next shift preview">
+          <div class="preview-top-row">
+            <span class="preview-kicker" id="shopNextLabel">NEXT: SHIFT 2</span>
+            <div class="preview-raiders" id="shopNextRaiders" aria-label="Incoming raiders"></div>
+            <div class="preview-bolts" id="shopNextBolts" aria-label="Bolts in next shift">
+              <span id="shopNextBoltIcon" aria-hidden="true"></span>
+              <span class="preview-bolts-num" id="shopNextBoltsNum">0</span>
+            </div>
+          </div>
+          <div class="preview-tip" id="shopNextTip"></div>
+        </section>
 
         <!-- 3 Upgrade Cards -->
         <div class="shop-cards" id="shopCards"></div>

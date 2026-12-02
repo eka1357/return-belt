@@ -63,11 +63,14 @@ export class GameStageRenderer {
     this.riveterSlams.clear();
     this.tillPopStartMs = -9999;
     this.scrapFlashStartMs = -9999;
+    this.netFlashStartMs = -9999;
     this.breachStartMs = -9999;
     if (this.fxLayer) this.fxLayer.innerHTML = '';
     if (this.shakeGroup) this.shakeGroup.setAttribute('transform', 'translate(0, 0)');
     if (this.doorFlashRect) this.doorFlashRect.setAttribute('opacity', '0');
     if (this.scrapFlashPoly) this.scrapFlashPoly.setAttribute('opacity', '0');
+    if (this.netFlashPoly) this.netFlashPoly.setAttribute('opacity', '0');
+    if (this.chuteNetGroup) this.chuteNetGroup.setAttribute('transform', 'translate(21, 34)');
     if (this.tillGroup) this.tillGroup.setAttribute('transform', 'translate(304, 306)');
   }
 
@@ -83,6 +86,9 @@ export class GameStageRenderer {
       } else if (ev.type === 'bank') {
         this.tillPopStartMs = nowMs;
         this.fxList.push({ ...ev, startMs: nowMs, durationMs: 760 });
+      } else if (ev.type === 'net_catch') {
+        this.netFlashStartMs = nowMs;
+        this.fxList.push({ ...ev, type: 'net_catch', startMs: nowMs, durationMs: 1100 });
       } else if (ev.type === 'scrap') {
         this.scrapFlashStartMs = nowMs;
         this.fxList.push({ ...ev, startMs: nowMs, durationMs: 760 });
@@ -438,9 +444,12 @@ export class GameStageRenderer {
     );
 
     // Chute Net mesh visual when purchased!
+    this.chuteNetGroup = null;
+    this.netFlashPoly = null;
     this.chuteNetCatchGroup = null;
     if (this.chuteNetOwned) {
       const net = svgEl('g', { id: 'gs-chute-net', transform: 'translate(21, 34)' }, scrap);
+      this.chuteNetGroup = net;
       svgEl(
         'path',
         {
@@ -456,6 +465,15 @@ export class GameStageRenderer {
       svgEl('line', { x1: -5, y1: 0, x2: -4, y2: 26, stroke: PALETTE.tealHi, 'stroke-width': 1.5 }, net);
       svgEl('line', { x1: 5, y1: 0, x2: 4, y2: 26, stroke: PALETTE.tealHi, 'stroke-width': 1.5 }, net);
       svgEl('line', { x1: -13, y1: 13, x2: 13, y2: 13, stroke: PALETTE.tealHi, 'stroke-width': 1.5 }, net);
+      this.netFlashPoly = svgEl(
+        'path',
+        {
+          d: 'M -17,-3 L 17,-3 L 13,28 L -13,28 Z',
+          fill: PALETTE.tealHi,
+          opacity: 0,
+        },
+        net
+      );
       this.chuteNetCatchGroup = svgEl('g', { opacity: 0, transform: 'translate(0, 12)' }, net);
       appendBoltArt(this.chuteNetCatchGroup, { radius: 9, showDanger: false, showShadow: false });
     }
@@ -775,6 +793,7 @@ export class GameStageRenderer {
     armedTap = false,
     shiftNumber = 1,
     showShift1Hint = false,
+    caughtBoltId = null,
     config,
   }) {
     const easedT = easeOutCubic(clamp(slideT, 0, 1));
@@ -827,9 +846,26 @@ export class GameStageRenderer {
     // 3. Loader Hopper preview & countdown (engine-projected via getNextLoadInfo!)
     this.renderLoader(s, isArmedPreview);
 
-    // 4. Chute Net caught bolt visual (shows once >= 1 bolt scrapped during this shift)
+    // 4. Chute Net caught bolt visual & teal catch flash/dip
+    const catchingNow = Boolean(
+      caughtBoltId &&
+        s.bolts.some((b) => b.id === caughtBoltId && b.status === 'scrapped' && b.endBeat === s.beat)
+    );
     if (this.chuteNetCatchGroup) {
-      this.chuteNetCatchGroup.setAttribute('opacity', s.counters.scraps > 0 ? '1' : '0');
+      const showTucked = s.counters.scraps > 0 && (!catchingNow || easedT >= 0.82);
+      this.chuteNetCatchGroup.setAttribute('opacity', showTucked ? '1' : '0');
+    }
+    if (this.netFlashPoly && this.chuteNetGroup) {
+      const netDt = nowMs - this.netFlashStartMs;
+      if (netDt >= 0 && netDt < 520) {
+        const op = (1 - netDt / 520) * 0.88;
+        this.netFlashPoly.setAttribute('opacity', op.toFixed(2));
+        const dipY = netDt < 280 ? Math.sin((netDt / 280) * Math.PI) * 4.5 : 0;
+        this.chuteNetGroup.setAttribute('transform', `translate(21, ${(34 + dipY).toFixed(1)})`);
+      } else {
+        this.netFlashPoly.setAttribute('opacity', '0');
+        this.chuteNetGroup.setAttribute('transform', 'translate(21, 34)');
+      }
     }
 
     // 5. Riveter slam animations (per cell!)
@@ -901,7 +937,7 @@ export class GameStageRenderer {
     this.renderDirectionBanner(s, isArmedPreview, showShift1Hint, nowMs);
 
     // 10. Entities (bolts & raiders easing over first 40% of beat; no ghosts on later beats!)
-    this.renderEntities(prevSnapshot, currSnapshot, easedT, isArmedPreview, reverseBeats, nowMs);
+    this.renderEntities(prevSnapshot, currSnapshot, easedT, isArmedPreview, reverseBeats, nowMs, caughtBoltId);
 
     // 11. Foreground FX particles & +1 / -1 popups
     this.renderFx(nowMs);
@@ -1008,7 +1044,7 @@ export class GameStageRenderer {
     }
   }
 
-  renderEntities(prev, curr, easedT, isArmedPreview, reverseBeats, nowMs) {
+  renderEntities(prev, curr, easedT, isArmedPreview, reverseBeats, nowMs, caughtBoltId = null) {
     this.entitiesLayer.innerHTML = '';
 
     // Bolts
@@ -1019,9 +1055,11 @@ export class GameStageRenderer {
       const fromCell = prevB ? prevB.pos : b.prevPos;
       const toCell = b.pos;
       const isFreshDrop = b.loadedOnBeat === curr.beat;
+      const isCaughtByNet = b.status === 'scrapped' && caughtBoltId !== null && b.id === caughtBoltId;
 
       let x = cellToX(fromCell + (toCell - fromCell) * easedT);
       let y = BOLT_Y;
+      let scale = 1;
       let opacity = 1;
 
       if (isFreshDrop && easedT < 0.35) {
@@ -1029,19 +1067,29 @@ export class GameStageRenderer {
         const dropP = easedT / 0.35;
         y = 188 + (BOLT_Y - 188) * dropP;
         x = cellToX(0);
-      } else if (isFreshDrop) {
-        const moveP = (easedT - 0.35) / 0.65;
-        x = cellToX(fromCell + (toCell - fromCell) * moveP);
-      }
-
-      if (b.status === 'scrapped') {
-        const fallP = Math.max(0, (easedT - 0.35) / 0.65);
-        y = BOLT_Y + fallP * 48;
-        opacity = clamp(1 - Math.max(0, easedT - 0.55) * 2.2, 0, 1);
-      } else if (b.status === 'banked') {
-        const bankP = Math.max(0, (easedT - 0.35) / 0.65);
-        y = BOLT_Y + bankP * 34;
-        opacity = clamp(1 - Math.max(0, easedT - 0.55) * 2.2, 0, 1);
+      } else if (isCaughtByNet) {
+        // First scrapped bolt with Chute Net drops smoothly into the teal net pocket (23, 288)
+        const netP = isFreshDrop ? Math.max(0, (easedT - 0.35) / 0.65) : easedT;
+        const startX = cellToX(fromCell);
+        x = startX + (23 - startX) * clamp(netP * 1.15, 0, 1);
+        const dropP = Math.max(0, (netP - 0.22) / 0.78);
+        y = BOLT_Y + (288 - BOLT_Y) * easeOutCubic(clamp(dropP, 0, 1));
+        scale = 1 - 0.45 * clamp(dropP, 0, 1);
+        opacity = easedT >= 0.82 ? clamp(1 - (easedT - 0.82) / 0.18, 0, 1) : 1;
+      } else {
+        if (isFreshDrop) {
+          const moveP = (easedT - 0.35) / 0.65;
+          x = cellToX(fromCell + (toCell - fromCell) * moveP);
+        }
+        if (b.status === 'scrapped') {
+          const fallP = Math.max(0, (easedT - 0.35) / 0.65);
+          y = BOLT_Y + fallP * 48;
+          opacity = clamp(1 - Math.max(0, easedT - 0.55) * 2.2, 0, 1);
+        } else if (b.status === 'banked') {
+          const bankP = Math.max(0, (easedT - 0.35) / 0.65);
+          y = BOLT_Y + bankP * 34;
+          opacity = clamp(1 - Math.max(0, easedT - 0.55) * 2.2, 0, 1);
+        }
       }
 
       if (opacity <= 0.02) continue;
@@ -1052,7 +1100,10 @@ export class GameStageRenderer {
       const wrap = svgEl(
         'g',
         {
-          transform: `translate(${x.toFixed(1)}, ${y.toFixed(1)})`,
+          transform:
+            scale === 1
+              ? `translate(${x.toFixed(1)}, ${y.toFixed(1)})`
+              : `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${scale.toFixed(3)})`,
           opacity: opacity.toFixed(2),
           'data-entity': 'bolt',
           'data-id': b.id,
@@ -1190,6 +1241,38 @@ export class GameStageRenderer {
           g
         );
         t.textContent = '+1';
+      } else if (fx.type === 'net_catch') {
+        // Floating SAVED! Teal popup rising cleanly over the Chute Net
+        const elapsed = Math.max(0, nowMs - fx.startMs);
+        const popMs = 150;
+        let scale = 1;
+        if (elapsed < popMs) {
+          const q = elapsed / popMs;
+          scale = q < 0.6 ? 0.62 + 0.5 * easeOutCubic(q / 0.6) : 1.12 - 0.12 * easeOutCubic((q - 0.6) / 0.4);
+        }
+        const alpha = p > 0.75 ? clamp(1 - (p - 0.75) / 0.25, 0, 1) : 1;
+        const py = 230 - easeOutCubic(p) * 28;
+        const g = svgEl(
+          'g',
+          {
+            'data-fx': 'net_catch',
+            transform: `translate(46, ${py.toFixed(1)}) scale(${scale.toFixed(3)})`,
+            opacity: alpha.toFixed(2),
+          },
+          this.fxLayer
+        );
+        svgEl(
+          'rect',
+          { x: -38, y: -14, width: 76, height: 28, rx: 9, fill: PALETTE.teal, stroke: PALETTE.ink, 'stroke-width': 2.8 },
+          g
+        );
+        svgEl('rect', { x: -33, y: -11, width: 66, height: 5.5, rx: 2.8, fill: PALETTE.tealHi, opacity: 0.65 }, g);
+        const t = svgEl(
+          'text',
+          { x: 0, y: 5, 'text-anchor': 'middle', fill: PALETTE.ink, 'font-size': 13.5, 'font-weight': 900, 'letter-spacing': 0.6 },
+          g
+        );
+        t.textContent = 'SAVED!';
       } else if (fx.type === 'scrap') {
         // Floating -1 Bone-on-Ember popup rising from Scrap Chute
         const py = 232 - easeOutCubic(p) * 30;

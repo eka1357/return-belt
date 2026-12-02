@@ -87,6 +87,47 @@ export function miniStarSvgMarkup(earned, size = 14) {
 }
 
 /**
+ * Compact raider icon with HP pips for the Shop next-shift preview.
+ * Matches appendRaiderArt silhouettes: 2-HP Scrapper, 3-HP Plated, 4-HP Brute.
+ */
+export function miniRaiderSvgMarkup(hp = 2) {
+  const count = Math.max(1, Math.min(5, Math.floor(hp)));
+  const isPlated = count === 3;
+  const isBrute = count >= 4;
+
+  // Compact HP pip bar across the top (width fits cleanly in 32-unit viewBox)
+  const pipW = count >= 4 ? 5 : 6;
+  const pipGap = 1.6;
+  const totalPipW = count * pipW + (count - 1) * pipGap;
+  const barW = Math.max(20, totalPipW + 6);
+  const startX = -totalPipW / 2;
+  let pipsHtml = `<rect x="${(-barW / 2).toFixed(1)}" y="-17.5" width="${barW.toFixed(1)}" height="8.5" rx="3.2" fill="${PALETTE.slateDeep}" stroke="${PALETTE.ink}" stroke-width="1.8" />`;
+  for (let i = 0; i < count; i++) {
+    const px = startX + i * (pipW + pipGap);
+    pipsHtml += `<rect x="${px.toFixed(1)}" y="-15.4" width="${pipW}" height="4.4" rx="1.2" fill="${PALETTE.bone}" />`;
+  }
+
+  const extraHead = isBrute
+    ? `<polygon points="-9,-5.5 -6,-10.5 -3,-6" fill="${PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="1.6" stroke-linejoin="round" />
+       <polygon points="9,-5.5 6,-10.5 3,-6" fill="${PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="1.6" stroke-linejoin="round" />`
+    : isPlated
+      ? `<rect x="-11.5" y="-6.5" width="23" height="5.5" rx="2.6" fill="${PALETTE.panelMid}" stroke="${PALETTE.ink}" stroke-width="1.8" />`
+      : '';
+
+  const bodyFill = isBrute ? '#C93D26' : PALETTE.ember;
+  const visorFill = isBrute ? PALETTE.brassHi : PALETTE.bone;
+
+  return `<svg class="preview-raider-svg" viewBox="-17 -19 34 31" width="30" height="27" role="img" aria-label="${count} HP raider" data-hp="${count}">
+    ${pipsHtml}
+    <rect x="-11" y="5.5" width="22" height="5.5" rx="2.7" fill="${PALETTE.slate}" stroke="${PALETTE.ink}" stroke-width="1.8" />
+    <path d="M -11,6 L -11,-1.5 C -11,-6 -7,-8 0,-8 C 7,-8 11,-6 11,-1.5 L 11,6 Z" fill="${bodyFill}" stroke="${PALETTE.ink}" stroke-width="2" stroke-linejoin="round" />
+    ${extraHead}
+    <rect x="-4" y="-3.2" width="12" height="5.8" rx="2.2" fill="${PALETTE.slate}" stroke="${PALETTE.ink}" stroke-width="1.5" />
+    <rect x="2.2" y="-1.7" width="4.2" height="2.8" rx="1" fill="${visorFill}" />
+  </svg>`;
+}
+
+/**
  * Draw a chunky Teal Hexagon Cargo Bolt into parent SVG group (centered at 0,0).
  */
 export function appendBoltArt(parent, { radius = 19, showDanger = false, showShadow = true } = {}) {
