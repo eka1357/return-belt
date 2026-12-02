@@ -18,18 +18,18 @@ riveter cell choice: no effect (common best: 1, 2, 4, 5)
 
 ## placeholder-fixture-a
 
-| Second riveter | Chute net | Breaches | Banked | Taps | Tap beats | Bots at par | Par stranded | Bots stranding bolts | With plate (breaches / banks / taps) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| none | off | 0 | 1 | 1 | 6 | 1/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 1 |
-| 1 | off | 0 | 1 | 0 | — | 2/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 |
-| 2 | off | 0 | 1 | 0 | — | 3/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 |
-| 4 | off | 0 | 1 | 0 | — | 3/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 |
-| 5 | off | 0 | 1 | 0 | — | 2/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 |
-| none | on | 0 | 1 | 1 | 5 | 7/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 1 |
-| 1 | on | 0 | 1 | 0 | — | 2/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 |
-| 2 | on | 0 | 1 | 0 | — | 3/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 |
-| 4 | on | 0 | 1 | 0 | — | 3/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 |
-| 5 | on | 0 | 1 | 0 | — | 2/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 |
+| Second riveter | Chute net | Breaches | Banked | Taps | Tap beats | Bots at par | Par stranded | Bots stranding bolts | 1 plate (breaches / banks / taps) | 2 plates (breaches / banks / taps) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| none | off | 0 | 1 | 1 | 6 | 1/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 1 | 0 / 1 / 1 |
+| 1 | off | 0 | 1 | 0 | — | 2/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 | 0 / 1 / 0 |
+| 2 | off | 0 | 1 | 0 | — | 3/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 | 0 / 1 / 0 |
+| 4 | off | 0 | 1 | 0 | — | 3/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 | 0 / 1 / 0 |
+| 5 | off | 0 | 1 | 0 | — | 2/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 | 0 / 1 / 0 |
+| none | on | 0 | 1 | 1 | 5 | 7/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 1 | 0 / 1 / 1 |
+| 1 | on | 0 | 1 | 0 | — | 2/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 | 0 / 1 / 0 |
+| 2 | on | 0 | 1 | 0 | — | 3/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 | 0 / 1 / 0 |
+| 4 | on | 0 | 1 | 0 | — | 3/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 | 0 / 1 / 0 |
+| 5 | on | 0 | 1 | 0 | — | 2/24 | 0 | every 5, every 5 from 2 | 0 / 1 / 0 | 0 / 1 / 0 |
 
 ### Unequipped bots
 

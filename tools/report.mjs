@@ -48,7 +48,8 @@ function wavesReport(waves) {
     const groups = [false, true].map(net => [null, ...cells].map(cell => {
       const options = { cell, net, shiftNumber: index + 1 };
       const analysis = analyze(wave, options);
-      return { cell, net, ...analysis, plate: solve(wave, { ...options, plate: true }) };
+      const platePars = [analysis.par, ...[1, 2].map(doorPlates => solve(wave, { ...options, doorPlates }))];
+      return { cell, net, ...analysis, platePars };
     }));
     matrices.push(groups);
     const base = groups[0][0];
@@ -59,12 +60,13 @@ function wavesReport(waves) {
       const strandedBots = Object.entries(r.rows).filter(([, bot]) => bot.stranded).map(([name]) => name);
       if (r.par.stranded || strandedBots.length) capBinds = true;
       loads.push([r.cell ?? 'none', r.net ? 'on' : 'off', ...scoreRow(r.par), botCount(r),
-        r.par.stranded, strandedBots.join(', ') || 'none', r.plate.breaches + ' / ' + r.plate.banks + ' / ' + r.plate.taps]);
+        r.par.stranded, strandedBots.join(', ') || 'none',
+        ...r.platePars.slice(1).map(s => [s.breaches, s.banks, s.taps].join(' / '))]);
     }
     if (capBinds) bindingShifts.push(wave.id);
     summary.push([wave.id, base.cap, ...scoreRow(base.par), botCount(base), capBinds ? 'yes' : 'no', base.flags.join(', ') || 'none']);
     details.push('## ' + esc(wave.id), table(['Second riveter', 'Chute net', ...scoreCols, 'Bots at par',
-      'Par stranded', 'Bots stranding bolts', 'With plate (breaches / banks / taps)'], loads),
+      'Par stranded', 'Bots stranding bolts', '1 plate (breaches / banks / taps)', '2 plates (breaches / banks / taps)'], loads),
       '### Unequipped bots', botsTable(base));
   }
   const flags = equipmentFlags(matrices);

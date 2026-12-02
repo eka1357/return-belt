@@ -49,7 +49,7 @@ test('shift gate, equipment at cap, and shared optimal placement including ties'
   const base = { breaches: 0, banks: 0, taps: 0 };
   const worse = { ...base, breaches: 1 };
   const group = good => [null, 1, 2, 4, 5].map(cell => ({
-    par: good.includes(cell) ? base : worse, plate: good.includes(cell) ? base : worse,
+    platePars: Array(3).fill(good.includes(cell) ? base : worse),
   }));
   const shift = good => [group(good), group(good)];
   assert.ok(equipmentFlags([shift([1, 2])]).includes('plate: no effect'));
@@ -58,6 +58,17 @@ test('shift gate, equipment at cap, and shared optimal placement including ties'
   const interaction = [[group([]), group([2])]];
   assert.ok(!equipmentFlags(interaction).includes('net: no effect'));
   assert.ok(!equipmentFlags(interaction).includes('riveter: no effect'));
+  const secondPlateOnly = shift([]);
+  secondPlateOnly[1][1].platePars[2] = base;
+  assert.deepEqual(equipmentFlags([secondPlateOnly]), ['riveter cell choice: no effect (common best: 1)']);
+});
+
+test('buying the second plate lets a forward-only run bank a bolt after four breaches', () => {
+  const wave = { id: 'four-breaches', entries: [
+    ...[1, 2, 3, 4].map(beat => ({ beat, type: 'raider', hp: 4 })), { beat: 12, type: 'bolt' },
+  ] };
+  const scores = [0, 1, 2].map(doorPlates => runBot(wave, () => false, { doorPlates }));
+  assert.deepEqual(scores.map(s => [s.breaches, s.banks]), [[3, 0], [4, 0], [4, 1]]);
 });
 
 test('loadout pars match exhaustive paid-shop runs, including net saves and stranded cargo', () => {

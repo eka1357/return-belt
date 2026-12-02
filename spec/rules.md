@@ -154,9 +154,10 @@ the run is not over. Buying is optional; `startNextShift` closes the shop.
 Purchases outside the shop are refused (`shop_closed`).
 [`[defender] the shop refuses purchases when closed, unaffordable or unknown; costs come from config`]
 
-**D2.** Each defender can be bought once (`already_owned`) and costs
-`costs.<defender>` bolts from the wallet (`not_enough_bolts`). A refused purchase
-costs nothing.
+**D2.** The second riveter and the chute net can each be bought once, the door
+plate twice (`already_owned` after that). Each costs `costs.<defender>` bolts
+from the wallet (`not_enough_bolts`); the second door plate costs
+`costs.secondDoorPlate`. A refused purchase costs nothing.
 [same test, and each defender test below]
 
 **D3. Second riveter** (`costs.secondRiveter`, 8): adds a riveter on one chosen
@@ -169,18 +170,51 @@ one scrapped bolt, banks one bolt (+1 wallet, +1 score), reported as
 `chuteNetBanks`.
 [`[defender] chute net: costs 5, banks the first scrapped bolt of each shift at shift end`]
 
-**D5. Door plate** (`costs.doorPlate`, 6): +1 heart at once, never above
-`maxHearts` (5). Refused if hearts are already at `maxHearts` (`hearts_full`).
-[`[defender] door plate: costs 6, +1 heart up to 5, bought once`]
+**D5. Door plate** (`costs.doorPlate`, 6; the second `costs.secondDoorPlate`,
+9): buyable twice. Each plate gives +1 max heart and +1 current heart at once.
+Max hearts (`heartCapacity`) starts at `startingHearts` and never goes above
+`maxHearts` (5); a plate is refused when it is already there (`hearts_full`).
+Current hearts never exceed max hearts. Defenders record plates bought as
+`doorPlates` (0, 1 or 2).
+[`[defender] door plate: buyable twice, 6 then 9 bolts, each +1 max heart and +1 heart, never above 5`]
 
-**D6. Retry shift.** `retryShift` restores hearts, wallet, score and defenders to
-their values at the start of the current shift and replays it from beat 0.
+**D6. Retry shift.** `retryShift` restores hearts, max hearts, wallet, score and
+defenders to their values at the start of the current shift and replays it from
+beat 0.
 [`[session] retryShift restores hearts, wallet, score and defenders to the start of the shift`]
 
 **D7. Determinism.** The same waves, config, tap schedule and shop choices always
 give the same beat logs and results. The rules use no randomness; the `seed`
 given to `createRun` is stored for seeded content.
 [`[determinism] a full run replays identically from a fixed tap schedule and shop plan`]
+
+## Par and stars
+
+**S1.** A shift's par is the solver's best result for it with no defenders
+bought: fewest breaches, then most bolts banked, then fewest accepted taps.
+Every shift's par has no breach. The solver (tools/, Codex) computes it; the
+bolts are copied into `data/waves.json` as the shift's optional `parBolts`
+(an integer from 0 to the shift's bolt entries, checked by `validateWaves`).
+`evaluateStars(shiftResult, parBolts)` gives the shift's stars, where banked
+bolts include chute-net saves:
+- 0 stars: any breach.
+- 1 star: no breach.
+- 2 stars: no breach and at least `parBolts - 2` banked (never below 0).
+- 3 stars: no breach and at least `parBolts` banked.
+
+It also returns `banked` and the bolts each star needs (`twoStarBolts`,
+`threeStarBolts`) for the shift-end screen. With no par (`parBolts` absent or
+null) only the first star can be earned and both thresholds are null.
+[`[S1] stars: 1 for no breach, 2 for at least par - 2 bolts, 3 for at least par; chute-net saves count as banked`, `[S1] stars from a played shift: evaluateStars reads runShift summaries, chute net included`, `[data] parBolts is optional per shift: an integer from 0 to the shift's bolt entries`]
+
+## Overtime (P1, not built)
+
+After shift 5, the same five shifts replay with every raider at
+`overtimeHpBonus` (1) more HP, capped at `OVERTIME_HP_CAP` (5), and a beat of
+`overtimeBeatMs` (900). Only the config keys exist so far; the mode is not
+built. Wave data still keeps raiders at 2 to 4 HP (`validateWaves`): Overtime
+adds its bonus at run time. The solver sets Overtime par separately.
+[`[config] defaults are the prototype values and every constant is overridable`, `[data] parBolts is optional per shift: an integer from 0 to the shift's bolt entries`]
 
 ## Prototype compatibility
 
@@ -231,7 +265,10 @@ per run with `createRun(config, …)`.
 | `secondRiveterCells` | [1, 2, 4, 5] | Allowed cells for the second riveter |
 | `costs.secondRiveter` | 8 | Bolts |
 | `costs.chuteNet` | 5 | Bolts |
-| `costs.doorPlate` | 6 | Bolts |
+| `costs.doorPlate` | 6 | Bolts, first door plate |
+| `costs.secondDoorPlate` | 9 | Bolts, second door plate |
+| `overtimeHpBonus` | 1 | Overtime (P1): HP added to every raider at run time, total capped at `OVERTIME_HP_CAP` (5) |
+| `overtimeBeatMs` | 900 | Overtime (P1): beat length (presentation only) |
 
 Raider HP (2 to 4) belongs to the wave format, not config: see
 `data/waves.schema.json` and `validateWaves` in `src/sim/waves.js`. The two
@@ -242,12 +279,10 @@ express, so only `validateWaves` checks them.
 
 ## Open questions (choices made until decided)
 
-1. **Door plate "+1 heart up to 5" vs "each bought once".** Bought once, the plate
-   can only take hearts from 3 to 4, so "up to 5" never binds. Implemented as
-   bought once. If it should be buyable more than once, say so.
-2. **Par** is not defined in the design, so nothing reports it yet. The rule
-   about fixing the second riveter on cell 4 depends on par and is not applied;
-   set `secondRiveterCells: [4]` to apply it.
+1. **Door plate** (decided Dec 1): buyable twice, 6 then 9 bolts (D5).
+2. **Par** (decided Dec 1) is defined in S1; the numbers come from the solver.
+   The rule about fixing the second riveter on cell 4 depends on par and is not
+   applied until the solver reports; set `secondRiveterCells: [4]` to apply it.
 3. **"Waits on cell 0" (R11)** means a raider is on cell 0 when drops happen,
    even if the belt then carries it forward on that beat.
 4. **Held entries** drop one per beat, so two entries never land together.
@@ -255,3 +290,7 @@ express, so only `validateWaves` checks them.
    belt or not yet dropped are lost and do not trigger the chute net.
 6. **Run start**: wallet and score start at 0.
 7. **The chute net** still pays out if the shift ends because hearts ran out.
+8. **Stars with no par yet**: a shift without `parBolts` can earn only the
+   first star, and the 2- and 3-star thresholds are reported as null.
+9. **Max hearts after a breach**: a plate raises max and current hearts by one
+   each, so 2 of 3 hearts becomes 3 of 4. Lost hearts never come back.

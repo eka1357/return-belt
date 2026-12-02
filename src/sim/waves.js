@@ -6,7 +6,7 @@ export const RAIDER_HP_MIN = 2;
 export const RAIDER_HP_MAX = 4;
 
 const ENTRY_KEYS = new Set(['beat', 'type', 'hp', 'id']);
-const SHIFT_KEYS = new Set(['id', 'note', 'entries']);
+const SHIFT_KEYS = new Set(['id', 'note', 'parBolts', 'entries']);
 const ROOT_KEYS = new Set(['version', 'shifts']);
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -39,9 +39,18 @@ export function validateWaves(waves) {
     }
     if (typeof shift.id !== 'string' || shift.id === '') errors.push(`${at}.id must be a non-empty string`);
     if (shift.note !== undefined && typeof shift.note !== 'string') errors.push(`${at}.note must be a string`);
+    if (shift.parBolts !== undefined && (!Number.isInteger(shift.parBolts) || shift.parBolts < 0)) {
+      errors.push(`${at}.parBolts must be an integer >= 0`);
+    }
     if (!Array.isArray(shift.entries)) {
       errors.push(`${at}.entries must be an array`);
       return;
+    }
+    // Par is played with no defenders, so no chute net: it can't bank more
+    // bolts than the shift drops.
+    const boltEntries = shift.entries.filter((e) => isPlainObject(e) && e.type === 'bolt').length;
+    if (Number.isInteger(shift.parBolts) && shift.parBolts > boltEntries) {
+      errors.push(`${at}.parBolts (${shift.parBolts}) must not exceed the shift's ${boltEntries} bolt entries`);
     }
     let lastBeat = 0;
     const seenIds = new Set();

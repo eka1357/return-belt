@@ -29,17 +29,20 @@ export function compare(a, b) {
 
 // An empty setup shift opens the real shop. Only prices are overridden so any
 // hypothetical loadout is affordable. All effects and settlement belong to the API.
-function initialize(wave, { cell, net, plate, maxBeats } = {}) {
+function initialize(wave, { cell, net, plate, doorPlates = plate ? 1 : 0, maxBeats } = {}) {
+  if (![0, 1, 2].includes(doorPlates)) throw Error('Expected 0, 1 or 2 door plates');
   const encounter = !Array.isArray(wave.entries);
   const target = encounter ? { id: wave.id ?? 'encounter', entries: [] } : wave;
-  const equipped = cell != null || net || plate;
+  const equipped = cell != null || net || doorPlates > 0;
   const shifts = equipped ? [{ id: 'setup', entries: [] }, target] : [target];
-  const run = createRun({ shiftCount: shifts.length, costs: { secondRiveter: 0, chuteNet: 0, doorPlate: 0 } },
+  const run = createRun({ shiftCount: shifts.length, costs: { secondRiveter: 0, chuteNet: 0, doorPlate: 0, secondDoorPlate: 0 } },
     { version: 1, shifts }, 0);
   if (equipped) {
     runShift(run, []);
-    for (const [name, wanted] of [['secondRiveter', cell != null], ['chuteNet', net], ['doorPlate', plate]]) {
-      if (!wanted) continue;
+    const purchases = Array(doorPlates).fill('doorPlate');
+    if (cell != null) purchases.push('secondRiveter');
+    if (net) purchases.push('chuteNet');
+    for (const name of purchases) {
       const purchase = buyDefender(run, name, { cell });
       if (!purchase.ok) throw Error(`Cannot buy ${name}: ${purchase.reason}`);
     }
@@ -158,12 +161,12 @@ export function equipmentFlags(shifts) {
   const flags = [];
   const unchanged = (a, b) => compare(a, b) === 0;
   const groups = shifts.flat();
-  const sameWithPlate = (a, b) => unchanged(a.par, b.par) && unchanged(a.plate, b.plate);
-  if (shifts.every(([off, on]) => off.every((r, i) => sameWithPlate(r, on[i])))) flags.push('net: no effect');
-  if (groups.every(group => group.every(r => sameWithPlate(r, group[0])))) flags.push('riveter: no effect');
-  if (groups.every(group => group.every(r => unchanged(r.par, r.plate)))) flags.push('plate: no effect');
+  const sameAtEachCount = (a, b) => a.platePars.every((par, n) => unchanged(par, b.platePars[n]));
+  if (shifts.every(([off, on]) => off.every((r, i) => sameAtEachCount(r, on[i])))) flags.push('net: no effect');
+  if (groups.every(group => group.every(r => sameAtEachCount(r, group[0])))) flags.push('riveter: no effect');
+  if (groups.every(group => group.every(r => r.platePars.every(par => unchanged(par, r.platePars[0]))))) flags.push('plate: no effect');
   const common = cells.filter((_, i) => groups.every(group =>
-    group.slice(1).every(r => compare(group[i + 1].par, r.par) <= 0 && compare(group[i + 1].plate, r.plate) <= 0)));
+    group.slice(1).every(r => group[i + 1].platePars.every((par, n) => compare(par, r.platePars[n]) <= 0))));
   if (common.length) flags.push(`riveter cell choice: no effect (common best: ${common.join(', ')})`);
   return flags;
 }

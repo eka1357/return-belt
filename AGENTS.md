@@ -3,9 +3,9 @@
 Return Belt is a one-button tower defense for the Meta Horizon Creator Competition: Game Build (deadline Dec 18, 2026, 1:00 PM PT). A human builds the actual entry in Horizon Studio. This repo is the reference: a deterministic rules engine, wave data, a solver, tests and a browser playtest harness. spec/design.md is the design brief.
 
 Who writes where. Everyone else proposes changes in a pull request comment.
-- src/sim/, test/, data/, spec/rules.md, spec/horizon/ except notes.md: Claude Code
+- src/sim/, test/, data/, spec/rules.md, spec/horizon/ except notes.md, package.json, server.mjs: Claude Code
 - tools/: Codex
-- src/app/, spec/horizon/notes.md, qa/ except qa/horizon-log.md and qa/playtests/raw/: Antigravity
+- src/app/, index.html, styles.css, art/, spec/horizon/notes.md, qa/ except qa/horizon-log.md and qa/playtests/raw/: Antigravity
 - qa/horizon-log.md, qa/playtests/raw/, PLAYTEST_SHEET.md: Eka (the human)
 
 Rules
