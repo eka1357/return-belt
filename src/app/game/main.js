@@ -1,0 +1,1080 @@
+// Return Belt — Playable Vertical Slice Controller
+// Uses src/sim/api.js for every game rule; this module only drives presentation and sound hooks.
+
+import {
+  buyDefender,
+  createRun,
+  evaluateShift,
+  evaluateStars,
+  retryShift,
+  startNextShift,
+  stepBeat,
+  validateWaves,
+} from '../../sim/api.js';
+import { cloneSnapshot } from '../../sim/engine.js';
+import { scheduleLength } from '../../sim/waves.js';
+import { gameAudio } from './audio.js';
+import { GameStageRenderer } from './stage-renderer.js';
+import {
+  PALETTE,
+  badgeCornerMarkup,
+  boltIconMarkup,
+  heartSvgMarkup,
+  shopIconMarkup,
+  starSvgMarkup,
+  svgEl,
+} from './svg-art.js';
+
+const SLIDE_FRACTION = 0.4; // Items ease between cells over the first 40% of each beat.
+const SHIFT_END_DELAY_MS = 640;
+
+// DOM refs
+const phoneShell = document.getElementById('phoneShell');
+const screenTitle = document.getElementById('screenTitle');
+const screenGameplay = document.getElementById('screenGameplay');
+const overlayShiftEnd = document.getElementById('overlayShiftEnd');
+const screenShop = document.getElementById('screenShop');
+const screenRunEnd = document.getElementById('screenRunEnd');
+const overlayError = document.getElementById('overlayError');
+
+const playBtn = document.getElementById('playBtn');
+const titleChevrons = document.getElementById('titleChevrons');
+
+// Gameplay HUD & controls
+const gameHeartsPill = document.getElementById('gameHeartsPill');
+const shiftPillLabel = document.getElementById('shiftPillLabel');
+const shiftProgressTrack = document.getElementById('shiftProgressTrack');
+const shiftProgressFill = document.getElementById('shiftProgressFill');
+const shiftCountdown = document.getElementById('shiftCountdown');
+const gameWalletPill = document.getElementById('gameWalletPill');
+const gameWalletIcon = document.getElementById('gameWalletIcon');
+const gameWalletNum = document.getElementById('gameWalletNum');
+const gameStageSvg = document.getElementById('gameStageSvg');
+const leverStateBadge = document.getElementById('leverStateBadge');
+const nextBeatFill = document.getElementById('nextBeatFill');
+const leverSegments = document.getElementById('leverSegments');
+const reverseLeverBtn = document.getElementById('reverseLeverBtn');
+const leverChevrons = document.getElementById('leverChevrons');
+const leverMainText = document.getElementById('leverMainText');
+const leverSubText = document.getElementById('leverSubText');
+
+// Shift End refs
+const shiftEndBanner = document.getElementById('shiftEndBanner');
+const shiftEndStars = document.getElementById('shiftEndStars');
+const shiftEndStarsSummary = document.getElementById('shiftEndStarsSummary');
+const shiftEndParPill = document.getElementById('shiftEndParPill');
+const shiftEndBoltIcon = document.getElementById('shiftEndBoltIcon');
+const shiftEndBanked = document.getElementById('shiftEndBanked');
+const shiftEndTotal = document.getElementById('shiftEndTotal');
+const shiftEndParNote = document.getElementById('shiftEndParNote');
+const shiftEndNotchBar = document.getElementById('shiftEndNotchBar');
+const shiftEndHeartsText = document.getElementById('shiftEndHeartsText');
+const shiftEndHeartsIcons = document.getElementById('shiftEndHeartsIcons');
+const shiftEndContinueBtn = document.getElementById('shiftEndContinueBtn');
+const shiftEndRetryBtn = document.getElementById('shiftEndRetryBtn');
+
+// Shop refs
+const shopHeartsPill = document.getElementById('shopHeartsPill');
+const shopAfterLabel = document.getElementById('shopAfterLabel');
+const shopWalletIcon = document.getElementById('shopWalletIcon');
+const shopWalletNum = document.getElementById('shopWalletNum');
+const shopBeltSvg = document.getElementById('shopBeltSvg');
+const shopCards = document.getElementById('shopCards');
+const shopStartShiftBtn = document.getElementById('shopStartShiftBtn');
+
+// Run End refs
+const runEndBanner = document.getElementById('runEndBanner');
+const runEndHeadline = document.getElementById('runEndHeadline');
+const runEndBoltIcon = document.getElementById('runEndBoltIcon');
+const runEndScore = document.getElementById('runEndScore');
+const runEndStarsLine = document.getElementById('runEndStarsLine');
+const runEndShiftStrip = document.getElementById('runEndShiftStrip');
+const runEndHeartsText = document.getElementById('runEndHeartsText');
+const runEndHeartsIcons = document.getElementById('runEndHeartsIcons');
+const runEndRetryBtn = document.getElementById('runEndRetryBtn');
+const runEndNewRunBtn = document.getElementById('runEndNewRunBtn');
+
+// Error overlay refs
+const errorCopy = document.getElementById('errorCopy');
+const errorReloadBtn = document.getElementById('errorReloadBtn');
+
+const stageRenderer = new GameStageRenderer(gameStageSvg);
+
+// Static bolt icons
+gameWalletIcon.innerHTML = boltIconMarkup(26);
+shopWalletIcon.innerHTML = boltIconMarkup(26);
+shiftEndBoltIcon.innerHTML = boltIconMarkup(36);
+runEndBoltIcon.innerHTML = boltIconMarkup(40);
+
+const uiState = {
+  screen: 'title', // 'title' | 'gameplay' | 'shift-end' | 'shop' | 'run-end'
+  waves: null,
+  run: null,
+  beatMs: 1200,
+  prevSnapshot: null,
+  currSnapshot: null,
+  armedTap: false,
+  shift1HintDismissed: false,
+  placingRiveter: false,
+  lockedFlashUntilMs: 0,
+  crackedHeartIndex: -1,
+  lastTickMs: 0,
+  nextBeatDueMs: 0,
+  slideStartMs: 0,
+  shiftEndTimerId: null,
+  rafId: null,
+};
+
+function readUrlOptions() {
+  const params = new URLSearchParams(window.location.search);
+  let wavesUrl = './data/waves.json';
+  const wavesParam = params.get('waves');
+  if (wavesParam && (wavesParam.startsWith('./') || wavesParam.startsWith('/')) && !wavesParam.includes('..')) {
+    wavesUrl = wavesParam;
+  }
+  const beatParam = Number(params.get('beatMs'));
+  const paceParam = params.get('pace');
+  return {
+    wavesUrl,
+    beatMsOverride: Number.isFinite(beatParam) && beatParam >= 150 ? beatParam : null,
+    fastPace: paceParam === 'fast',
+    seed: Number(params.get('seed')) || 101,
+  };
+}
+
+function clearShiftEndTimer() {
+  if (uiState.shiftEndTimerId !== null) {
+    clearTimeout(uiState.shiftEndTimerId);
+    uiState.shiftEndTimerId = null;
+  }
+}
+
+function setScreen(name) {
+  uiState.screen = name;
+  phoneShell.setAttribute('data-screen', name);
+
+  screenTitle.classList.toggle('hidden', name !== 'title');
+  screenGameplay.classList.toggle('hidden', name !== 'gameplay' && name !== 'shift-end');
+  overlayShiftEnd.classList.toggle('hidden', name !== 'shift-end');
+  screenShop.classList.toggle('hidden', name !== 'shop');
+  screenRunEnd.classList.toggle('hidden', name !== 'run-end');
+}
+
+function renderHearts(container, hearts, capacity, { size = 24, crackedIndex = -1 } = {}) {
+  const compactSize = capacity >= 5 ? 19 : capacity === 4 ? 21 : size;
+  container.classList.toggle('compact-4', capacity === 4);
+  container.classList.toggle('compact-5', capacity >= 5);
+  let html = '';
+  for (let i = 0; i < capacity; i++) {
+    html += heartSvgMarkup(i < hearts, compactSize, i === crackedIndex);
+  }
+  container.innerHTML = html;
+}
+
+function buildConfigForWaves(waves, urlOpts) {
+  const shiftCount = waves.shifts.length;
+  const shopAfterShifts = [];
+  for (let i = 1; i < shiftCount; i++) {
+    shopAfterShifts.push(i);
+  }
+  const overrides = { shiftCount, shopAfterShifts };
+  if (urlOpts.beatMsOverride) {
+    overrides.beatMs = Math.round(urlOpts.beatMsOverride);
+  } else if (urlOpts.fastPace) {
+    overrides.beatMs = 900;
+  }
+  return overrides;
+}
+
+function startNewRun() {
+  clearShiftEndTimer();
+  const urlOpts = readUrlOptions();
+  const config = buildConfigForWaves(uiState.waves, urlOpts);
+  uiState.run = createRun(config, uiState.waves, urlOpts.seed);
+  uiState.beatMs = uiState.run.config.beatMs;
+  uiState.shift1HintDismissed = false;
+  uiState.placingRiveter = false;
+  beginShiftPresentation();
+}
+
+function beginShiftPresentation() {
+  clearShiftEndTimer();
+  const run = uiState.run;
+  const s = run.shift;
+
+  stageRenderer.configureDefenders({
+    riveterCells: s.config.riveterCells,
+    chuteNet: run.defenders.chuteNet,
+    doorPlates: run.defenders.doorPlates,
+  });
+  stageRenderer.clearFx();
+
+  uiState.prevSnapshot = cloneSnapshot(s);
+  uiState.currSnapshot = cloneSnapshot(s);
+  uiState.armedTap = false;
+  uiState.lockedFlashUntilMs = 0;
+  uiState.crackedHeartIndex = -1;
+
+  const now = performance.now();
+  uiState.lastTickMs = now;
+  uiState.nextBeatDueMs = now + uiState.beatMs;
+  uiState.slideStartMs = now - uiState.beatMs;
+
+  setScreen('gameplay');
+  updateGameplayHud();
+  updateLeverUi(now);
+}
+
+function updateGameplayHud({ crackHeartIndex = -1, popWallet = false } = {}) {
+  const run = uiState.run;
+  const s = run.shift;
+  const shiftWave = run.waves.shifts[run.shiftNumber - 1];
+
+  renderHearts(gameHeartsPill, run.hearts, run.heartCapacity, {
+    size: 24,
+    crackedIndex: crackHeartIndex,
+  });
+
+  shiftPillLabel.textContent = `SHIFT ${run.shiftNumber} / ${run.config.shiftCount}`;
+
+  // Shift progress bar -> becomes a beats-left countdown once every entry has dropped
+  const allDropped = s.scheduledLoads.every((l) => l.loaded || l.expiredAtCap);
+  if (allDropped) {
+    const beatsLeft = Math.max(0, (s.capBeat ?? s.beat) - s.beat);
+    shiftProgressTrack.classList.add('hidden');
+    shiftCountdown.classList.remove('hidden');
+    shiftCountdown.textContent = `${beatsLeft} LEFT`;
+    shiftCountdown.classList.toggle('urgent', beatsLeft <= 5);
+  } else {
+    const schedLen = Math.max(1, scheduleLength(shiftWave));
+    const droppedCount = s.scheduledLoads.filter((l) => l.loaded).length;
+    const totalCount = Math.max(1, s.scheduledLoads.length);
+    const beatFrac = Math.min(0.96, s.beat / schedLen);
+    const dropFrac = droppedCount / totalCount;
+    const pct = Math.round(Math.max(beatFrac, dropFrac * 0.96) * 100);
+    shiftProgressTrack.classList.remove('hidden');
+    shiftCountdown.classList.add('hidden');
+    shiftProgressFill.style.width = `${pct}%`;
+  }
+
+  gameWalletNum.textContent = String(run.wallet);
+  if (popWallet) {
+    gameWalletPill.classList.remove('pop');
+    void gameWalletPill.offsetWidth;
+    gameWalletPill.classList.add('pop');
+  }
+}
+
+function shouldShowShift1Hint() {
+  const run = uiState.run;
+  if (!run || uiState.screen !== 'gameplay') return false;
+  if (run.shiftNumber !== 1 || uiState.shift1HintDismissed) return false;
+  if (uiState.armedTap || run.shift.phase !== 'ready' || run.shift.finished) return false;
+  const mainRiveter = run.shift.config.riveterCells[0] ?? 3;
+  return run.shift.raiders.some((r) => r.status === 'alive' && r.pos > mainRiveter);
+}
+
+function updateLeverUi(nowMs) {
+  const run = uiState.run;
+  if (!run) return;
+  const s = run.shift;
+
+  // Read currently animating beat from last beatLog entry so strip matches the belt (never a beat ahead!)
+  const lastLog = s.beatLog.length > 0 ? s.beatLog[s.beatLog.length - 1] : null;
+  const animIsRev1 = Boolean(lastLog && lastLog.direction < 0 && lastLog.phaseBefore === 'ready');
+  const animIsRev2 = Boolean(lastLog && lastLog.direction < 0 && lastLog.phaseBefore === 'reversing');
+  const animIsRearm1 = Boolean(
+    lastLog && lastLog.direction > 0 && lastLog.phaseBefore === 'rearming' && lastLog.phaseAfter === 'rearming'
+  );
+  const animIsRearm2 = Boolean(
+    lastLog && lastLog.direction > 0 && lastLog.phaseBefore === 'rearming' && lastLog.phaseAfter === 'ready'
+  );
+
+  const segs = {
+    rev1: leverSegments.querySelector('[data-seg="rev1"]'),
+    rev2: leverSegments.querySelector('[data-seg="rev2"]'),
+    rearm1: leverSegments.querySelector('[data-seg="rearm1"]'),
+    rearm2: leverSegments.querySelector('[data-seg="rearm2"]'),
+  };
+  for (const el of Object.values(segs)) {
+    el.classList.remove('active-rev', 'primed-rev', 'active-rearm', 'done');
+  }
+
+  const tapAcceptedNow = s.phase === 'ready' && !s.finished && run.phase === 'shift';
+  const lockedFlash = nowMs < uiState.lockedFlashUntilMs;
+
+  if (animIsRev1) {
+    segs.rev1.classList.add('active-rev');
+  } else if (animIsRev2) {
+    segs.rev1.classList.add('done');
+    segs.rev2.classList.add('active-rev');
+  } else if (animIsRearm1) {
+    segs.rev1.classList.add('done');
+    segs.rev2.classList.add('done');
+    segs.rearm1.classList.add('active-rearm');
+  } else if (animIsRearm2) {
+    segs.rev1.classList.add('done');
+    segs.rev2.classList.add('done');
+    segs.rearm1.classList.add('done');
+    segs.rearm2.classList.add('active-rearm');
+  } else if (tapAcceptedNow && uiState.armedTap) {
+    segs.rev1.classList.add('primed-rev');
+  }
+
+  nextBeatFill.classList.toggle('is-amber', (tapAcceptedNow && uiState.armedTap) || animIsRev1 || animIsRev2);
+
+  // State badge + Reverse button face
+  reverseLeverBtn.classList.remove(
+    'is-ready',
+    'is-armed',
+    'is-reversing',
+    'is-rearming',
+    'is-locked-flash',
+    'hint-pulse'
+  );
+
+  if (s.finished || run.phase !== 'shift') {
+    leverStateBadge.className = 'state-badge state-rearming';
+    leverStateBadge.textContent = run.hearts === 0 ? 'BREACH' : 'CLEAR';
+    reverseLeverBtn.classList.add('is-rearming');
+    leverChevrons.textContent = '';
+    leverMainText.textContent = run.hearts === 0 ? 'BREACHED' : 'SHIFT CLEAR';
+    leverSubText.textContent = 'TALLYING SHIFT...';
+    return;
+  }
+
+  if (lockedFlash) {
+    leverStateBadge.className = 'state-badge state-locked';
+    leverStateBadge.textContent = 'LOCKED';
+    reverseLeverBtn.classList.add('is-locked-flash');
+    leverChevrons.textContent = '✕';
+    leverMainText.textContent = 'LOCKED';
+    leverSubText.textContent = 'WAIT FOR REARM';
+    return;
+  }
+
+  if (tapAcceptedNow) {
+    if (uiState.armedTap) {
+      leverStateBadge.className = 'state-badge state-armed';
+      leverStateBadge.textContent = 'ARMED';
+      reverseLeverBtn.classList.add('is-armed');
+      leverChevrons.textContent = '◀◀';
+      leverMainText.textContent = 'ARMED';
+      leverSubText.textContent = 'REVERSES NEXT BEAT';
+    } else {
+      leverStateBadge.className = 'state-badge state-ready';
+      leverStateBadge.textContent = 'READY';
+      reverseLeverBtn.classList.add('is-ready');
+      if (shouldShowShift1Hint()) {
+        reverseLeverBtn.classList.add('hint-pulse');
+      }
+      leverChevrons.textContent = '◀◀';
+      leverMainText.textContent = 'REVERSE';
+      leverSubText.textContent = '2 BACK · 2 REARM';
+    }
+  } else if (lastLog && lastLog.direction < 0) {
+    leverStateBadge.className = 'state-badge state-reversing';
+    leverStateBadge.textContent = 'REVERSING';
+    reverseLeverBtn.classList.add('is-reversing');
+    leverChevrons.textContent = '◀◀';
+    leverMainText.textContent = 'REVERSING';
+    leverSubText.textContent = 'PULSE IN PROGRESS';
+  } else {
+    leverStateBadge.className = 'state-badge state-rearming';
+    leverStateBadge.textContent = 'REARMING';
+    reverseLeverBtn.classList.add('is-rearming');
+    leverChevrons.textContent = '▶▶';
+    leverMainText.textContent = 'REARMING';
+    leverSubText.textContent = `${s.phaseBeatsLeft} BEAT${s.phaseBeatsLeft === 1 ? '' : 'S'} LEFT`;
+  }
+}
+
+function advanceBeat(nowMs) {
+  const run = uiState.run;
+  if (!run || run.phase !== 'shift' || run.shift.finished) return;
+
+  const heartsBefore = run.hearts;
+  const walletBefore = run.wallet;
+  uiState.prevSnapshot = cloneSnapshot(run.shift);
+
+  const tap = uiState.armedTap;
+  uiState.armedTap = false;
+
+  stepBeat(run, tap);
+
+  const s = run.shift;
+  uiState.currSnapshot = cloneSnapshot(s);
+  uiState.slideStartMs = nowMs;
+
+  const lastLog = s.beatLog[s.beatLog.length - 1];
+  const events = lastLog?.events || [];
+
+  stageRenderer.triggerEvents(events, nowMs);
+
+  // Audio hooks (silent until assets/audio/ lands)
+  gameAudio.playBeat(s.direction);
+  for (const ev of events) {
+    if (ev.type === 'hit') gameAudio.playHit(ev.killed);
+    else if (ev.type === 'bank') gameAudio.playBank();
+    else if (ev.type === 'scrap') gameAudio.playScrap();
+    else if (ev.type === 'breach') gameAudio.playBreach();
+  }
+
+  const lostHeart = run.hearts < heartsBefore;
+  const crackedIdx = lostHeart ? run.hearts : -1;
+  const gainedBolt = run.wallet > walletBefore;
+  updateGameplayHud({ crackHeartIndex: crackedIdx, popWallet: gainedBolt });
+  updateLeverUi(nowMs);
+
+  if (run.phase !== 'shift') {
+    clearShiftEndTimer();
+    uiState.shiftEndTimerId = setTimeout(() => {
+      uiState.shiftEndTimerId = null;
+      if (run.result === 'out_of_hearts') {
+        showRunEndScreen();
+      } else {
+        showShiftEndModal();
+      }
+    }, SHIFT_END_DELAY_MS);
+  }
+}
+
+function handleReverseTap(e) {
+  if (e) e.preventDefault();
+  gameAudio.unlock();
+  const run = uiState.run;
+  if (!run || uiState.screen !== 'gameplay' || run.phase !== 'shift' || run.shift.finished) return;
+
+  const now = performance.now();
+  const s = run.shift;
+
+  if (s.phase === 'ready') {
+    if (!uiState.armedTap) {
+      uiState.armedTap = true;
+      if (run.shiftNumber === 1) {
+        uiState.shift1HintDismissed = true;
+      }
+      gameAudio.playLatch();
+      updateLeverUi(now);
+    }
+    return;
+  }
+
+  // Locked tap: shake and display "LOCKED" — never queued!
+  uiState.lockedFlashUntilMs = now + 460;
+  gameAudio.playLocked();
+  reverseLeverBtn.classList.remove('shake');
+  void reverseLeverBtn.offsetWidth;
+  reverseLeverBtn.classList.add('shake');
+  updateLeverUi(now);
+}
+
+// ==================== SHIFT END MODAL (matches 03-shift-end.png) ====================
+function showShiftEndModal() {
+  const run = uiState.run;
+  const summary = evaluateShift(run);
+  const shiftWave = run.waves.shifts[summary.shiftNumber - 1];
+  const starRes = evaluateStars(summary, shiftWave.parBolts);
+  const totalShiftBolts = shiftWave.entries.filter((e) => e.type === 'bolt').length;
+
+  gameAudio.playShiftEnd();
+
+  shiftEndBanner.textContent = `SHIFT ${summary.shiftNumber} COMPLETE`;
+  shiftEndBanner.classList.remove('banner-ember');
+
+  const reqs = [
+    { label: 'No breach', earned: starRes.stars >= 1, center: false },
+    {
+      label: starRes.twoStarBolts !== null ? `Bank ${starRes.twoStarBolts}` : 'No par',
+      earned: starRes.stars >= 2,
+      center: true,
+    },
+    {
+      label: starRes.threeStarBolts !== null ? `Bank ${starRes.threeStarBolts} (par)` : 'No par',
+      earned: starRes.stars >= 3,
+      center: false,
+    },
+  ];
+
+  shiftEndStars.innerHTML = reqs
+    .map(
+      (r) => `<div class="star-col${r.center ? ' center' : ''}">
+        ${starSvgMarkup(r.earned, r.center ? 76 : 66)}
+        <span class="star-req${r.earned ? '' : ' muted'}">${r.label}</span>
+      </div>`
+    )
+    .join('');
+
+  shiftEndStarsSummary.textContent = `${starRes.stars} OF 3 STARS`;
+
+  if (starRes.parBolts !== null) {
+    shiftEndParPill.classList.remove('hidden');
+    shiftEndParPill.textContent = `PAR ${starRes.parBolts}`;
+  } else {
+    shiftEndParPill.classList.add('hidden');
+  }
+
+  shiftEndBanked.textContent = String(starRes.banked);
+  shiftEndTotal.textContent = `/ ${totalShiftBolts}`;
+
+  if (starRes.parBolts !== null) {
+    if (starRes.banked >= starRes.parBolts) {
+      shiftEndParNote.textContent = summary.chuteNetBanks > 0 ? 'Par met! (+1 Net)' : 'Par met!';
+      shiftEndParNote.classList.add('met');
+    } else {
+      const diff = starRes.parBolts - starRes.banked;
+      shiftEndParNote.textContent =
+        summary.chuteNetBanks > 0 ? `${diff} short (+1 Net)` : `${diff} short of Par`;
+      shiftEndParNote.classList.remove('met');
+    }
+  } else {
+    shiftEndParNote.textContent = summary.chuteNetBanks > 0 ? '+1 Chute Net' : '';
+    shiftEndParNote.classList.toggle('met', summary.chuteNetBanks > 0);
+  }
+
+  // Notch progress bar with Par marker line
+  let notchHtml = '';
+  const slots = Math.max(1, totalShiftBolts);
+  for (let i = 1; i <= slots; i++) {
+    const filled = i <= starRes.banked;
+    const isParSlot = !filled && starRes.parBolts !== null && i === starRes.parBolts;
+    notchHtml += `<div class="notch-slot${filled ? ' filled' : ''}${isParSlot ? ' par-target' : ''}"></div>`;
+  }
+  if (starRes.parBolts !== null && starRes.parBolts > 0 && starRes.parBolts <= slots) {
+    const pct = (starRes.parBolts / slots) * 100;
+    notchHtml += `<div class="notch-par-line" style="left: calc(${pct.toFixed(2)}% - 2px)"></div>`;
+  }
+  shiftEndNotchBar.innerHTML = notchHtml;
+
+  shiftEndHeartsText.textContent = `${summary.heartsAfter} / ${run.heartCapacity}`;
+  renderHearts(shiftEndHeartsIcons, summary.heartsAfter, run.heartCapacity, { size: 30 });
+
+  shiftEndContinueBtn.textContent = run.phase === 'shop' ? 'CONTINUE ▶' : 'FINISH RUN ▶';
+
+  setScreen('shift-end');
+}
+
+// ==================== SHOP SCREEN (matches 02-shop.png) ====================
+function showShopScreen() {
+  const run = uiState.run;
+  const canPlaceRiveter =
+    run.defenders.secondRiveterCell === null && run.wallet >= run.config.costs.secondRiveter;
+  uiState.placingRiveter = canPlaceRiveter;
+  setScreen('shop');
+  renderShop();
+}
+
+function renderShop() {
+  const run = uiState.run;
+  const cfg = run.config;
+
+  // Turn off placement mode if riveter was bought or wallet dropped below cost
+  if (run.defenders.secondRiveterCell !== null || run.wallet < cfg.costs.secondRiveter) {
+    uiState.placingRiveter = false;
+  }
+
+  renderHearts(shopHeartsPill, run.hearts, run.heartCapacity, { size: 22 });
+  shopAfterLabel.textContent = `AFTER SHIFT ${run.shiftNumber}`;
+  shopWalletNum.textContent = String(run.wallet);
+  shopStartShiftBtn.textContent = `START SHIFT ${run.shiftNumber + 1} ▶`;
+
+  renderShopBeltPreview();
+  renderShopCards();
+}
+
+function renderShopBeltPreview() {
+  const run = uiState.run;
+  const cfg = run.config;
+  const placing = uiState.placingRiveter;
+  const secondCell = run.defenders.secondRiveterCell;
+
+  shopBeltSvg.innerHTML = '';
+  const defs = svgEl('defs', {}, shopBeltSvg);
+  const hz = svgEl(
+    'pattern',
+    { id: 'sh-hazard', width: 12, height: 12, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' },
+    defs
+  );
+  svgEl('rect', { width: 12, height: 12, fill: PALETTE.slate }, hz);
+  svgEl('rect', { width: 6, height: 12, fill: PALETTE.brass }, hz);
+
+  // Outer preview container
+  svgEl(
+    'rect',
+    {
+      x: 0,
+      y: 0,
+      width: 366,
+      height: 204,
+      rx: 18,
+      fill: '#1F283A',
+      stroke: placing ? PALETTE.teal : PALETTE.ink,
+      'stroke-width': 3.2,
+    },
+    shopBeltSvg
+  );
+  svgEl('rect', { x: 4, y: 140, width: 358, height: 60, rx: 14, fill: '#151B28' }, shopBeltSvg);
+
+  // Header pill (12px)
+  const pillText = placing
+    ? 'RIVETER SLOTS · TAP TO PLACE'
+    : secondCell !== null
+      ? 'SECOND RIVETER INSTALLED'
+      : 'WORKSHOP BELT LAYOUT';
+  svgEl(
+    'rect',
+    {
+      x: 52,
+      y: 9,
+      width: 262,
+      height: 26,
+      rx: 9,
+      fill: PALETTE.slateDeep,
+      stroke: placing ? PALETTE.tealHi : PALETTE.panelBorder,
+      'stroke-width': 2.4,
+    },
+    shopBeltSvg
+  );
+  const hdr = svgEl(
+    'text',
+    {
+      x: 183,
+      y: 26.5,
+      'text-anchor': 'middle',
+      fill: placing ? PALETTE.tealHi : PALETTE.boneMuted,
+      'font-size': 12,
+      'font-weight': 900,
+      'letter-spacing': 0.9,
+    },
+    shopBeltSvg
+  );
+  hdr.textContent = pillText;
+
+  // Cell centers inside shop preview (cells 0..6)
+  const shopCellXs = [57, 98, 140, 181, 223, 265, 306];
+
+  // Mini Loader (Cell 0)
+  svgEl('rect', { x: 38, y: 42, width: 38, height: 40, rx: 8, fill: PALETTE.panel, stroke: PALETTE.ink, 'stroke-width': 2.8 }, shopBeltSvg);
+  svgEl('polygon', { points: '48,82 66,82 62,100 52,100', fill: '#1B2434', stroke: PALETTE.ink, 'stroke-width': 2.4 }, shopBeltSvg);
+
+  // Existing built-in Riveter (Cell 3)
+  svgEl('rect', { x: 175, y: 84, width: 12, height: 26, fill: '#9BA8BC', stroke: PALETTE.ink, 'stroke-width': 2.6 }, shopBeltSvg);
+  svgEl('rect', { x: 155, y: 42, width: 52, height: 42, rx: 10, fill: PALETTE.panel, stroke: PALETTE.ink, 'stroke-width': 3 }, shopBeltSvg);
+  svgEl('rect', { x: 161, y: 48, width: 40, height: 14, rx: 5, fill: PALETTE.brass, stroke: PALETTE.ink, 'stroke-width': 2.2 }, shopBeltSvg);
+  svgEl('rect', { x: 163, y: 106, width: 36, height: 14, rx: 5, fill: PALETTE.brass, stroke: PALETTE.ink, 'stroke-width': 2.8 }, shopBeltSvg);
+
+  // Installed Second Riveter (if owned)
+  if (secondCell !== null && shopCellXs[secondCell] !== undefined) {
+    const sx = shopCellXs[secondCell];
+    svgEl('rect', { x: sx - 5, y: 86, width: 10, height: 24, fill: '#9BA8BC', stroke: PALETTE.ink, 'stroke-width': 2.4 }, shopBeltSvg);
+    svgEl('rect', { x: sx - 16, y: 66, width: 32, height: 22, rx: 6, fill: PALETTE.panel, stroke: PALETTE.ink, 'stroke-width': 2.6 }, shopBeltSvg);
+    svgEl('rect', { x: sx - 12, y: 71, width: 24, height: 7, rx: 3, fill: PALETTE.teal, stroke: PALETTE.ink, 'stroke-width': 1.6 }, shopBeltSvg);
+    svgEl('rect', { x: sx - 17, y: 106, width: 34, height: 14, rx: 5, fill: PALETTE.brass, stroke: PALETTE.ink, 'stroke-width': 2.6 }, shopBeltSvg);
+  }
+
+  // Mini Workshop Gate (Right, shows Brass armor plates when Door Plates bought)
+  svgEl('rect', { x: 328, y: 56, width: 28, height: 114, rx: 8, fill: PALETTE.panel, stroke: PALETTE.ink, 'stroke-width': 3 }, shopBeltSvg);
+  svgEl(
+    'rect',
+    {
+      x: 334,
+      y: 68,
+      width: 16,
+      height: 58,
+      rx: 4,
+      fill: run.defenders.doorPlates > 0 ? PALETTE.brassLo : PALETTE.slate,
+      stroke: run.defenders.doorPlates > 0 ? PALETTE.brass : PALETTE.ink,
+      'stroke-width': 2,
+    },
+    shopBeltSvg
+  );
+
+  // Mini Scrap Chute (Left, shows Teal mesh net if Chute Net bought)
+  svgEl('polygon', { points: '10,134 34,134 30,186 14,186', fill: PALETTE.emberPit, stroke: PALETTE.ink, 'stroke-width': 2.8 }, shopBeltSvg);
+  svgEl('rect', { x: 8, y: 130, width: 28, height: 8, rx: 3, fill: PALETTE.ember, stroke: PALETTE.ink, 'stroke-width': 2.2 }, shopBeltSvg);
+  if (run.defenders.chuteNet) {
+    svgEl(
+      'path',
+      { d: 'M 11,148 L 33,148 L 29,170 L 15,170 Z', fill: PALETTE.tealLo, 'fill-opacity': 0.65, stroke: PALETTE.tealHi, 'stroke-width': 2 },
+      shopBeltSvg
+    );
+  }
+
+  // 7-Cell Belt (no numbers!)
+  svgEl('rect', { x: 32, y: 132, width: 296, height: 44, rx: 11, fill: PALETTE.panel, stroke: PALETTE.ink, 'stroke-width': 3.2 }, shopBeltSvg);
+  svgEl('rect', { x: 36, y: 136, width: 288, height: 34, rx: 8, fill: PALETTE.slateDeep, stroke: PALETTE.ink, 'stroke-width': 2.2 }, shopBeltSvg);
+  svgEl('rect', { x: 37, y: 137, width: 40, height: 32, rx: 5, fill: 'url(#sh-hazard)', opacity: 0.85 }, shopBeltSvg);
+  svgEl('rect', { x: 78, y: 137, width: 40, height: 32, rx: 3, fill: 'url(#sh-hazard)', opacity: 0.85 }, shopBeltSvg);
+
+  // Cell dividers
+  for (const dx of [77.5, 119, 160.5, 202, 243.5, 285]) {
+    svgEl('line', { x1: dx, y1: 136, x2: dx, y2: 170, stroke: PALETTE.ink, 'stroke-width': 2 }, shopBeltSvg);
+  }
+
+  // Forward arrows on cells
+  for (let c = 0; c < 7; c++) {
+    if (placing && cfg.secondRiveterCells.includes(c)) continue;
+    const ax = shopCellXs[c];
+    if (c === 0 || c === 1) {
+      svgEl('path', { d: `M ${ax - 4},148 L ${ax + 3},153 L ${ax - 4},158`, fill: 'none', stroke: PALETTE.ink, 'stroke-width': 4.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, shopBeltSvg);
+      svgEl('path', { d: `M ${ax - 4},148 L ${ax + 3},153 L ${ax - 4},158`, fill: 'none', stroke: PALETTE.bone, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, shopBeltSvg);
+    } else {
+      svgEl('path', { d: `M ${ax - 3},148 L ${ax + 4},153 L ${ax - 3},158`, fill: 'none', stroke: PALETTE.teal, 'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, shopBeltSvg);
+    }
+  }
+
+  // Interactive Glowing Legal Placement Slots when PLACING Second Riveter!
+  if (placing) {
+    for (const cell of cfg.secondRiveterCells) {
+      const cx = shopCellXs[cell];
+      const slotG = svgEl(
+        'g',
+        {
+          class: 'shop-slot-hit',
+          transform: `translate(${cx}, 114)`,
+          role: 'button',
+          tabindex: '0',
+          'aria-label': `Place second riveter on slot ${cell}`,
+          'data-slot-cell': String(cell),
+        },
+        shopBeltSvg
+      );
+      svgEl(
+        'rect',
+        {
+          class: 'slot-frame',
+          x: -18,
+          y: -36,
+          width: 36,
+          height: 88,
+          rx: 10,
+          fill: PALETTE.teal,
+          'fill-opacity': 0.24,
+          stroke: PALETTE.tealHi,
+          'stroke-width': 2.8,
+          'stroke-dasharray': '6 4',
+        },
+        slotG
+      );
+      svgEl('circle', { cx: 0, cy: -14, r: 13, fill: PALETTE.teal, stroke: PALETTE.ink, 'stroke-width': 2.6 }, slotG);
+      svgEl('path', { d: 'M -6,-14 L 6,-14 M 0,-20 L 0,-8', stroke: PALETTE.ink, 'stroke-width': 3, 'stroke-linecap': 'round' }, slotG);
+      svgEl('path', { d: 'M -5,4 L 0,10 L 5,4', fill: 'none', stroke: PALETTE.tealHi, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, slotG);
+
+      const handlePlace = () => {
+        gameAudio.unlock();
+        const res = buyDefender(run, 'secondRiveter', { cell });
+        if (res.ok) {
+          gameAudio.playBuy();
+          uiState.placingRiveter = false;
+          renderShop();
+        }
+      };
+      slotG.addEventListener('click', handlePlace);
+      slotG.addEventListener('keydown', (ev) => {
+        if (ev.code === 'Enter' || ev.code === 'Space') {
+          ev.preventDefault();
+          handlePlace();
+        }
+      });
+    }
+  }
+}
+
+function renderShopCards() {
+  const run = uiState.run;
+  const cfg = run.config;
+
+  const riveterOwned = run.defenders.secondRiveterCell !== null;
+  const riveterCost = cfg.costs.secondRiveter;
+  const riveterAffordable = !riveterOwned && run.wallet >= riveterCost;
+
+  const netOwned = run.defenders.chuteNet;
+  const netCost = cfg.costs.chuteNet;
+  const netAffordable = !netOwned && run.wallet >= netCost;
+
+  const platesBought = run.defenders.doorPlates;
+  const plateMaxed = platesBought >= 2 || run.heartCapacity >= cfg.maxHearts;
+  const plateCost = platesBought === 0 ? cfg.costs.doorPlate : cfg.costs.secondDoorPlate;
+  const plateAffordable = !plateMaxed && run.wallet >= plateCost;
+
+  const cards = [
+    {
+      id: 'secondRiveter',
+      title: 'Second Riveter',
+      line1: uiState.placingRiveter ? 'Tap a glowing slot' : 'Extra overhead press.',
+      line1Hi: uiState.placingRiveter,
+      line2: riveterOwned ? 'Installed on belt.' : 'Hits raiders for 1 HP.',
+      cost: riveterCost,
+      owned: riveterOwned,
+      ownedLabel: 'OWNED',
+      affordable: riveterAffordable,
+      placing: uiState.placingRiveter,
+    },
+    {
+      id: 'chuteNet',
+      title: 'Chute Net',
+      line1: 'Catches 1st scrap bolt',
+      line1Hi: false,
+      line2: 'and banks at shift end.',
+      cost: netCost,
+      owned: netOwned,
+      ownedLabel: 'OWNED',
+      affordable: netAffordable,
+      placing: false,
+    },
+    {
+      id: 'doorPlate',
+      title: 'Door Plate',
+      line1: 'Armored workshop gate.',
+      line1Hi: false,
+      line2: plateMaxed
+        ? `Full armor (${cfg.maxHearts} hearts)`
+        : `+1 Heart (${cfg.maxHearts} max)`,
+      cost: plateCost,
+      owned: plateMaxed,
+      ownedLabel: 'MAXED',
+      affordable: plateAffordable,
+      placing: false,
+    },
+  ];
+
+  shopCards.innerHTML = cards
+    .map((c) => {
+      const stateClass = c.owned
+        ? 'is-owned'
+        : c.placing
+          ? 'is-placing'
+          : c.affordable
+            ? 'is-affordable'
+            : 'is-locked';
+      const badge = c.owned || c.placing ? badgeCornerMarkup('check') : !c.affordable ? badgeCornerMarkup('lock') : '';
+
+      let ctaHtml = '';
+      if (c.owned) {
+        ctaHtml = `<div class="owned-chip">${c.ownedLabel}</div>`;
+      } else if (c.affordable) {
+        ctaHtml = `<div class="buy-btn${c.placing ? ' is-placing' : ''}">
+          <span class="buy-btn-label">${c.placing ? 'PLACING' : 'BUY'}</span>
+          <span class="buy-btn-price">${boltIconMarkup(20)}<span>${c.cost}</span></span>
+        </div>`;
+      } else {
+        const need = Math.max(1, c.cost - run.wallet);
+        ctaHtml = `<div class="locked-price-box">${boltIconMarkup(20, { muted: true })}<span>${c.cost}</span></div>
+          <div class="need-chip">NEED ${need}</div>`;
+      }
+
+      return `<button type="button" class="shop-card ${stateClass}" data-defender="${c.id}" ${
+        c.owned || !c.affordable ? 'aria-disabled="true"' : ''
+      }>
+        <div class="card-icon-box">
+          ${shopIconMarkup(c.id, { muted: !c.owned && !c.affordable })}
+          ${badge}
+        </div>
+        <div class="card-copy">
+          <div class="card-title">${c.title}</div>
+          <div class="${c.line1Hi ? 'card-desc-hi' : 'card-desc'}">${c.line1}</div>
+          <div class="card-desc">${c.line2}</div>
+        </div>
+        <div class="card-cta">${ctaHtml}</div>
+      </button>`;
+    })
+    .join('');
+
+  shopCards.querySelectorAll('.shop-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      gameAudio.unlock();
+      const id = btn.getAttribute('data-defender');
+      if (id === 'secondRiveter') {
+        if (run.defenders.secondRiveterCell !== null || run.wallet < cfg.costs.secondRiveter) return;
+        uiState.placingRiveter = !uiState.placingRiveter;
+        renderShop();
+        return;
+      }
+      const res = buyDefender(run, id);
+      if (res.ok) {
+        gameAudio.playBuy();
+        renderShop();
+      }
+    });
+  });
+}
+
+// ==================== RUN END SCREEN ====================
+function showRunEndScreen() {
+  const run = uiState.run;
+  const survived = run.result === 'survived';
+  gameAudio.playRunEnd(survived);
+
+  runEndBanner.textContent = survived ? 'RUN COMPLETE' : 'OUT OF HEARTS';
+  runEndBanner.classList.toggle('banner-ember', !survived);
+  runEndHeadline.textContent = survived ? 'WORKSHOP SAVED' : 'WORKSHOP BREACHED';
+
+  runEndScore.textContent = String(run.score);
+
+  let totalStars = 0;
+  let maxStars = 0;
+  let stripHtml = '';
+  for (let i = 0; i < run.config.shiftCount; i++) {
+    const num = i + 1;
+    const h = run.history.find((entry) => entry.shiftNumber === num);
+    const wave = run.waves.shifts[i];
+    const possible = wave.parBolts !== undefined && wave.parBolts !== null ? 3 : 1;
+    maxStars += possible;
+
+    if (h) {
+      const sr = evaluateStars(h, wave.parBolts);
+      totalStars += sr.stars;
+      const earnedHtml = sr.stars > 0 ? `<span class="star-on">${'★'.repeat(sr.stars)}</span>` : '';
+      const emptyHtml = sr.stars < 3 ? `<span class="star-off">${'☆'.repeat(3 - sr.stars)}</span>` : '';
+      stripHtml += `<div class="run-shift-pill${h.breaches > 0 ? ' breached' : ''}">
+        <span class="run-shift-num">S${num}</span>
+        <span class="run-shift-stars">${earnedHtml}${emptyHtml}</span>
+      </div>`;
+    } else {
+      stripHtml += `<div class="run-shift-pill">
+        <span class="run-shift-num">S${num}</span>
+        <span class="run-shift-stars">---</span>
+      </div>`;
+    }
+  }
+
+  runEndStarsLine.textContent = `${totalStars} OF ${maxStars} STARS EARNED`;
+  runEndShiftStrip.innerHTML = stripHtml;
+
+  runEndHeartsText.textContent = `${run.hearts} / ${run.heartCapacity}`;
+  renderHearts(runEndHeartsIcons, run.hearts, run.heartCapacity, { size: 28 });
+
+  runEndRetryBtn.textContent = `↻ RETRY SHIFT ${run.shiftNumber}`;
+
+  setScreen('run-end');
+}
+
+// ==================== MAIN ANIMATION LOOP ====================
+function animationLoop(nowMs) {
+  // Subtle title belt chevron drift
+  if (uiState.screen === 'title' && titleChevrons) {
+    const dx = -((nowMs * 0.032) % 52);
+    titleChevrons.setAttribute('transform', `translate(${dx.toFixed(1)}, 0)`);
+  }
+
+  // Live gameplay beat clock & 40%-beat entity interpolation
+  if (uiState.screen === 'gameplay' && uiState.run) {
+    const run = uiState.run;
+    const s = run.shift;
+
+    if (run.phase === 'shift' && !s.finished) {
+      if (nowMs >= uiState.nextBeatDueMs) {
+        advanceBeat(nowMs);
+        uiState.lastTickMs = nowMs;
+        uiState.nextBeatDueMs = nowMs + uiState.beatMs;
+      }
+      const elapsed = Math.max(0, nowMs - uiState.lastTickMs);
+      const pct = Math.min(100, (elapsed / uiState.beatMs) * 100);
+      nextBeatFill.style.width = `${pct.toFixed(1)}%`;
+    } else {
+      nextBeatFill.style.width = '100%';
+    }
+
+    const slideMs = Math.max(120, uiState.beatMs * SLIDE_FRACTION);
+    const slideT = Math.min(1, Math.max(0, (nowMs - uiState.slideStartMs) / slideMs));
+
+    if (uiState.lockedFlashUntilMs > 0 && nowMs >= uiState.lockedFlashUntilMs) {
+      uiState.lockedFlashUntilMs = 0;
+      updateLeverUi(nowMs);
+    }
+
+    stageRenderer.render({
+      prevSnapshot: uiState.prevSnapshot,
+      currSnapshot: uiState.currSnapshot,
+      slideT,
+      nowMs,
+      armedTap: uiState.armedTap,
+      shiftNumber: run.shiftNumber,
+      showShift1Hint: shouldShowShift1Hint(),
+      config: run.config,
+    });
+  }
+
+  uiState.rafId = requestAnimationFrame(animationLoop);
+}
+
+// ==================== EVENT BINDINGS ====================
+playBtn.addEventListener('click', () => {
+  gameAudio.unlock();
+  if (!uiState.waves) return;
+  startNewRun();
+});
+
+reverseLeverBtn.addEventListener('pointerdown', handleReverseTap);
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter') {
+    if (uiState.screen === 'gameplay') {
+      handleReverseTap(e);
+    }
+  }
+});
+
+shiftEndContinueBtn.addEventListener('click', () => {
+  gameAudio.unlock();
+  const run = uiState.run;
+  if (!run) return;
+  if (run.phase === 'shop') {
+    showShopScreen();
+  } else {
+    showRunEndScreen();
+  }
+});
+
+shiftEndRetryBtn.addEventListener('click', () => {
+  gameAudio.unlock();
+  if (!uiState.run) return;
+  retryShift(uiState.run);
+  beginShiftPresentation();
+});
+
+shopStartShiftBtn.addEventListener('click', () => {
+  gameAudio.unlock();
+  if (!uiState.run || uiState.run.phase !== 'shop') return;
+  startNextShift(uiState.run);
+  beginShiftPresentation();
+});
+
+runEndRetryBtn.addEventListener('click', () => {
+  gameAudio.unlock();
+  if (!uiState.run) return;
+  retryShift(uiState.run);
+  beginShiftPresentation();
+});
+
+runEndNewRunBtn.addEventListener('click', () => {
+  gameAudio.unlock();
+  if (!uiState.waves) return;
+  startNewRun();
+});
+
+errorReloadBtn.addEventListener('click', () => window.location.reload());
+
+// ==================== BOOT ====================
+async function boot() {
+  const urlOpts = readUrlOptions();
+  try {
+    const res = await fetch(urlOpts.wavesUrl, { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} loading ${urlOpts.wavesUrl}`);
+    }
+    const waves = await res.json();
+    const errors = validateWaves(waves);
+    if (errors.length > 0) {
+      throw new Error(`Invalid waves: ${errors.join('; ')}`);
+    }
+    uiState.waves = waves;
+    setScreen('title');
+    uiState.rafId = requestAnimationFrame(animationLoop);
+  } catch (err) {
+    errorCopy.textContent = `Could not load ${urlOpts.wavesUrl}: ${err.message}`;
+    overlayError.classList.remove('hidden');
+  }
+}
+
+boot();
