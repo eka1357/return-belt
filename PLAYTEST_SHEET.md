@@ -11,7 +11,7 @@
    npm start
    ```
 2. Connect the phone to the **same Wi-Fi network** (`192.168.0.4` on this machine, or use the exact LAN URL printed by `npm start`).
-3. Open the **Blind Shuffled Playtest URL** on the phone browser (hides encounter names `A/B/EASY/U1/U2` and displays neutral `SHIFT 1 / 6` + `SEED`):
+3. Open the **Blind Shuffled Playtest URL** on the phone browser (hides encounter names `A/B/EASY/U1–U4` and displays neutral `SHIFT 1 / 8` + `SEED`):
    - Tester 1: `http://192.168.0.4:4173/?mode=playtest&seed=101`
    - Tester 2: `http://192.168.0.4:4173/?mode=playtest&seed=202`
    - Tester 3: `http://192.168.0.4:4173/?mode=playtest&seed=303`
