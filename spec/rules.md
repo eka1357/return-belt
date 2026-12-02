@@ -226,6 +226,12 @@ with and without `stopOnBreach`. `data/waves.json` holds a placeholder shift
 that reproduces fixture A beat for beat using only wave entries.
 [`[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule`, `[regression] single-tap winners and baseline bot results match the frozen engine on all eight encounters`, `[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat`]
 
+Telemetry judges the player against the baseline bots under the harness's own
+rules: the encounter's limit as the engine cap (`capBeat`) and `stopOnBreach`.
+A bot's run ends at its first breach, as the player's does, so a player who
+never taps records exactly what `forward_only` records.
+[`U3 and U4: bots are judged at each encounter's own 10-beat limit, so telemetry credits the par player over last-safe (Codex, PR #7)`, `telemetry bots stop on the first breach, as the harness player does, so the comparison is like for like (Codex, PR #4)`]
+
 ## Horizon port
 
 `spec/horizon/BeltSim.ts` is a TypeScript port of the committed-mode beat

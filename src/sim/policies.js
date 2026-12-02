@@ -187,9 +187,11 @@ export function evaluateAllEncountersSummary() {
 // The bots get the same beat budget as the player: the encounter's own limit
 // (beatLimitFor), unless the caller passes the limit the run actually had. The
 // harness passes that limit to the engine as capBeat, so a raider still on the
-// belt at the cap breaches (R12); the bots run under the same cap.
+// belt at the cap breaches (R12); the bots run under the same cap. The harness
+// also stops the player's run at the first breach (stopOnBreach), so the bots
+// stop there too: the comparison is the same play under the same rules.
 export function compareRunAgainstBaselines(encounter, runOutcome, maxBeats = beatLimitFor(encounter)) {
-  const baselines = evaluatePoliciesOnEncounter(encounter, maxBeats, { capBeat: maxBeats });
+  const baselines = evaluatePoliciesOnEncounter(encounter, maxBeats, { capBeat: maxBeats, stopOnBreach: true });
   const lastSafe = baselines.last_safe_raider;
   const beatsLastSafe =
     runOutcome.breaches < lastSafe.breaches ||
