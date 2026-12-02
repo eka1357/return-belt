@@ -91,13 +91,15 @@ export function formatPlaytestReport(run) {
   for (const ev of run.events || []) {
     if (ev.kind === 'shift') {
       const parText = ev.par !== null && ev.par !== undefined ? String(ev.par) : '-';
-      const firstTapText = ev.firstTapBeat !== null && ev.firstTapBeat !== undefined ? `b${ev.firstTapBeat}` : '-';
+      const tapBeats = Array.isArray(ev.acceptedTapBeats) ? ev.acceptedTapBeats : [];
+      const tapsText = tapBeats.length > 0 ? tapBeats.map((b) => `b${b}`).join(' ') : '-';
       lines.push(
         `S${ev.shift}#${ev.attempt} ${ev.set} | ${ev.banked}/${parText} bolts | ${ev.stars}* | br ${ev.breaches} sc ${ev.scraps} | ${ev.seconds}s`
       );
       lines.push(
-        `  hit ${ev.hits} (2x:${ev.doubleHits} 3x:${ev.tripleHits}) | tap ${ev.acceptedTaps} ok ${ev.rejectedTaps} rej (1st ${firstTapText})`
+        `  hit ${ev.hits} (2x:${ev.doubleHits} 3x:${ev.tripleHits}) | ${ev.acceptedTaps} ok ${ev.rejectedTaps} rej`
       );
+      lines.push(`  taps ${tapsText}`);
     } else if (ev.kind === 'shop') {
       const walletText =
         ev.walletEnd !== ev.walletStart ? `${ev.walletStart}->${ev.walletEnd}` : String(ev.walletStart);
@@ -213,6 +215,7 @@ class PlaytestLog {
       tripleHits: 0,
       acceptedTaps: 0,
       rejectedTaps: 0,
+      acceptedTapBeats: [],
       firstTapBeat: null,
       pulseHitsByRaider: new Map(),
     };
@@ -228,6 +231,7 @@ class PlaytestLog {
     const s = this.activeShift;
     if (acceptedTap) {
       s.acceptedTaps += 1;
+      s.acceptedTapBeats.push(beat);
       if (s.firstTapBeat === null) {
         s.firstTapBeat = beat;
       }
@@ -260,11 +264,13 @@ class PlaytestLog {
     const s = this.activeShift;
     const seconds = Math.max(0, Math.round((now - s.startedAtMs) / 1000));
     const banked = (summary?.banks || 0) + (summary?.chuteNetBanks || 0);
-    const acceptedTaps = Number.isInteger(summary?.acceptedTaps) ? summary.acceptedTaps : s.acceptedTaps;
-    const firstTapBeat =
-      Array.isArray(summary?.acceptedTapBeats) && summary.acceptedTapBeats.length > 0
-        ? summary.acceptedTapBeats[0]
-        : s.firstTapBeat;
+    const acceptedTapBeats = Array.isArray(summary?.acceptedTapBeats)
+      ? [...summary.acceptedTapBeats]
+      : [...s.acceptedTapBeats];
+    const acceptedTaps = Number.isInteger(summary?.acceptedTaps)
+      ? summary.acceptedTaps
+      : acceptedTapBeats.length;
+    const firstTapBeat = acceptedTapBeats.length > 0 ? acceptedTapBeats[0] : s.firstTapBeat;
     const rejectedTaps = s.rejectedTaps + (summary?.rejectedTaps || 0);
     const hits = Number.isInteger(summary?.hits) ? summary.hits : s.hits;
 
@@ -282,6 +288,7 @@ class PlaytestLog {
       tripleHits: s.tripleHits,
       acceptedTaps,
       rejectedTaps,
+      acceptedTapBeats,
       firstTapBeat,
       stars,
       seconds,
