@@ -75,6 +75,17 @@ export function starSvgMarkup(earned, size = 68) {
   </svg>`;
 }
 
+export function miniStarSvgMarkup(earned, size = 14) {
+  if (earned) {
+    return `<svg class="mini-star is-earned" viewBox="-20 -20 40 40" width="${size}" height="${size}" aria-hidden="true">
+      <polygon points="0,-16 4.8,-5.5 16,-4.2 7.5,3.2 10,14 0,8.5 -10,14 -7.5,3.2 -16,-4.2 -4.8,-5.5" fill="${PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="2.6" stroke-linejoin="round" />
+    </svg>`;
+  }
+  return `<svg class="mini-star is-empty" viewBox="-20 -20 40 40" width="${size}" height="${size}" aria-hidden="true">
+    <polygon points="0,-16 4.8,-5.5 16,-4.2 7.5,3.2 10,14 0,8.5 -10,14 -7.5,3.2 -16,-4.2 -4.8,-5.5" fill="${PALETTE.slateDeep}" stroke="${PALETTE.panelBorder}" stroke-width="2.8" stroke-linejoin="round" />
+  </svg>`;
+}
+
 /**
  * Draw a chunky Teal Hexagon Cargo Bolt into parent SVG group (centered at 0,0).
  */

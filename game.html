@@ -23,10 +23,23 @@
       <section class="screen screen-title" id="screenTitle" aria-label="Return Belt title screen">
         <div class="title-bg" aria-hidden="true"></div>
         <div class="title-safe">
+          <div class="title-top-row">
+            <button
+              type="button"
+              class="sound-toggle-btn"
+              id="titleSoundBtn"
+              aria-pressed="true"
+              aria-label="Toggle sound"
+            >
+              <span class="sound-toggle-icon" id="titleSoundIcon" aria-hidden="true"></span>
+              <span class="sound-toggle-text" id="titleSoundText">SOUND ON</span>
+            </button>
+          </div>
+
           <svg
             class="title-hero-svg"
             id="titleHeroSvg"
-            viewBox="0 0 390 484"
+            viewBox="0 0 390 436"
             role="img"
             aria-label="Return Belt workshop emblem and conveyor diorama"
           >
@@ -40,8 +53,8 @@
               </clipPath>
             </defs>
 
-            <!-- Hero Logo Lockup (crown starts at y=11 inside safe band -> global y=70) -->
-            <g transform="translate(195, 93)">
+            <!-- Hero Logo Lockup -->
+            <g transform="translate(195, 82)">
               <rect x="-156" y="-62" width="312" height="148" rx="22" fill="#0E131D" transform="translate(0, 8)" />
               <rect x="-156" y="-62" width="312" height="148" rx="22" fill="#253044" stroke="#0E131D" stroke-width="4" />
               <rect x="-148" y="-54" width="296" height="132" rx="16" fill="none" stroke="#E0A33A" stroke-width="2.5" opacity="0.55" />
@@ -69,8 +82,8 @@
             </g>
 
             <!-- Hero Workshop Diorama -->
-            <g transform="translate(0, 190)">
-              <rect x="0" y="218" width="390" height="76" fill="#131926" />
+            <g transform="translate(0, 176)">
+              <rect x="0" y="218" width="390" height="42" fill="#131926" />
               <line x1="0" y1="218" x2="390" y2="218" stroke="#0E131D" stroke-width="3.5" />
 
               <!-- Riveter Press Hero Centerpiece -->
@@ -161,24 +174,37 @@
             <p class="tag-teal">Save the bolts.</p>
           </div>
 
-          <!-- Hero Play CTA + Compact Sound Toggle -->
+          <!-- Hero Play CTA + Compact Shift Record -->
           <div class="title-cta-wrap">
             <button type="button" class="btn-brass-hero" id="playBtn">
               <span class="play-tri" aria-hidden="true">▶</span>
               <span>PLAY</span>
             </button>
-            <div class="title-sound-row">
-              <button
-                type="button"
-                class="sound-toggle-btn"
-                id="titleSoundBtn"
-                aria-pressed="true"
-                aria-label="Toggle sound"
-              >
-                <span class="sound-toggle-icon" id="titleSoundIcon" aria-hidden="true"></span>
-                <span class="sound-toggle-text" id="titleSoundText">SOUND ON</span>
-              </button>
-            </div>
+
+            <section class="title-record-card" id="titleRecordCard" aria-label="Workshop shift record">
+              <div class="record-header">
+                <div class="record-total" id="titleRecordStarsWrap">
+                  <span id="titleRecordStarIcon" aria-hidden="true"></span>
+                  <span class="record-stars-val" id="titleRecordStars">0</span>
+                  <span class="record-stars-max">/ 30</span>
+                </div>
+                <div class="record-best">
+                  <span class="record-best-label">BEST</span>
+                  <span id="titleRecordBoltIcon" aria-hidden="true"></span>
+                  <span class="record-best-val" id="titleRecordBest">0</span>
+                </div>
+              </div>
+              <div class="record-rows">
+                <div class="record-row" aria-label="Day shifts record">
+                  <span class="record-row-label is-day">DAY</span>
+                  <div class="record-shifts" id="titleDayShifts"></div>
+                </div>
+                <div class="record-row" aria-label="Night shifts record">
+                  <span class="record-row-label is-night">NIGHT</span>
+                  <div class="record-shifts" id="titleNightShifts"></div>
+                </div>
+              </div>
+            </section>
           </div>
         </div>
       </section>
@@ -264,7 +290,10 @@
           <div class="modal-banner" id="shiftEndBanner">SHIFT 1 COMPLETE</div>
 
           <div class="stars-grid" id="shiftEndStars"></div>
-          <div class="stars-summary" id="shiftEndStarsSummary">2 OF 3 STARS</div>
+          <div class="stars-summary-row">
+            <div class="stars-summary" id="shiftEndStarsSummary">2 OF 3 STARS</div>
+            <span class="new-best-pill hidden" id="shiftEndNewBest">NEW BEST</span>
+          </div>
 
           <div class="stat-box">
             <div class="stat-head">
@@ -351,10 +380,25 @@
             <h1 class="run-end-headline" id="runEndHeadline">WORKSHOP SAVED</h1>
 
             <div class="stat-box run-score-box">
-              <span class="stat-kicker">TOTAL BOLTS BANKED</span>
-              <div class="run-score-row">
-                <span id="runEndBoltIcon"></span>
-                <span class="run-score-big" id="runEndScore">0</span>
+              <div class="run-scores-pair">
+                <div class="run-score-col">
+                  <span class="stat-kicker">RUN SCORE</span>
+                  <div class="run-score-row">
+                    <span id="runEndBoltIcon"></span>
+                    <span class="run-score-big" id="runEndScore">0</span>
+                  </div>
+                </div>
+                <div class="run-score-divider" aria-hidden="true"></div>
+                <div class="run-score-col">
+                  <div class="run-best-head">
+                    <span class="stat-kicker">BEST</span>
+                    <span class="new-best-pill run-best-pill hidden" id="runEndNewBest">NEW</span>
+                  </div>
+                  <div class="run-score-row">
+                    <span id="runEndBestBoltIcon"></span>
+                    <span class="run-score-big run-best-num" id="runEndBestScore">0</span>
+                  </div>
+                </div>
               </div>
               <div class="run-stars-line" id="runEndStarsLine"></div>
             </div>

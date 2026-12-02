@@ -14,12 +14,14 @@ import {
 import { cloneSnapshot } from '../../sim/engine.js';
 import { scheduleLength } from '../../sim/waves.js';
 import { gameAudio } from './audio.js';
+import { recordStore } from './records.js';
 import { GameStageRenderer } from './stage-renderer.js';
 import {
   PALETTE,
   badgeCornerMarkup,
   boltIconMarkup,
   heartSvgMarkup,
+  miniStarSvgMarkup,
   shopIconMarkup,
   starSvgMarkup,
   svgEl,
@@ -44,6 +46,12 @@ const titleSoundBtn = document.getElementById('titleSoundBtn');
 const titleSoundIcon = document.getElementById('titleSoundIcon');
 const titleSoundText = document.getElementById('titleSoundText');
 const titleChevrons = document.getElementById('titleChevrons');
+const titleRecordStarIcon = document.getElementById('titleRecordStarIcon');
+const titleRecordStars = document.getElementById('titleRecordStars');
+const titleRecordBoltIcon = document.getElementById('titleRecordBoltIcon');
+const titleRecordBest = document.getElementById('titleRecordBest');
+const titleDayShifts = document.getElementById('titleDayShifts');
+const titleNightShifts = document.getElementById('titleNightShifts');
 
 // Gameplay HUD & controls
 const gameHeartsPill = document.getElementById('gameHeartsPill');
@@ -67,6 +75,7 @@ const leverSubText = document.getElementById('leverSubText');
 const shiftEndBanner = document.getElementById('shiftEndBanner');
 const shiftEndStars = document.getElementById('shiftEndStars');
 const shiftEndStarsSummary = document.getElementById('shiftEndStarsSummary');
+const shiftEndNewBest = document.getElementById('shiftEndNewBest');
 const shiftEndParPill = document.getElementById('shiftEndParPill');
 const shiftEndBoltIcon = document.getElementById('shiftEndBoltIcon');
 const shiftEndBanked = document.getElementById('shiftEndBanked');
@@ -92,6 +101,9 @@ const runEndBanner = document.getElementById('runEndBanner');
 const runEndHeadline = document.getElementById('runEndHeadline');
 const runEndBoltIcon = document.getElementById('runEndBoltIcon');
 const runEndScore = document.getElementById('runEndScore');
+const runEndBestBoltIcon = document.getElementById('runEndBestBoltIcon');
+const runEndBestScore = document.getElementById('runEndBestScore');
+const runEndNewBest = document.getElementById('runEndNewBest');
 const runEndStarsLine = document.getElementById('runEndStarsLine');
 const runEndShiftStrip = document.getElementById('runEndShiftStrip');
 const runEndHeartsText = document.getElementById('runEndHeartsText');
@@ -105,11 +117,14 @@ const errorReloadBtn = document.getElementById('errorReloadBtn');
 
 const stageRenderer = new GameStageRenderer(gameStageSvg);
 
-// Static bolt icons
+// Static icons
 gameWalletIcon.innerHTML = boltIconMarkup(26);
 shopWalletIcon.innerHTML = boltIconMarkup(26);
 shiftEndBoltIcon.innerHTML = boltIconMarkup(36);
-runEndBoltIcon.innerHTML = boltIconMarkup(40);
+runEndBoltIcon.innerHTML = boltIconMarkup(30);
+runEndBestBoltIcon.innerHTML = boltIconMarkup(30);
+titleRecordStarIcon.innerHTML = miniStarSvgMarkup(true, 16);
+titleRecordBoltIcon.innerHTML = boltIconMarkup(17);
 
 const DEFAULT_WAVES_URL = './data/waves.json';
 const VARIANT_WAVES_URL = './data/waves-b.json';
@@ -118,6 +133,7 @@ const uiState = {
   screen: 'title', // 'title' | 'gameplay' | 'shift-end' | 'shop' | 'run-end'
   waveSets: [],
   nextWaveSetIndex: 0,
+  currentWaveSetKey: 'day',
   run: null,
   beatMs: 1200,
   prevSnapshot: null,
@@ -159,6 +175,27 @@ function renderSoundToggle() {
   titleSoundBtn.setAttribute('aria-pressed', muted ? 'false' : 'true');
   titleSoundIcon.innerHTML = soundIconMarkup(muted);
   titleSoundText.textContent = muted ? 'SOUND OFF' : 'SOUND ON';
+}
+
+function renderRecordRow(container, row) {
+  if (!container) return;
+  container.innerHTML = row
+    .map((stars, idx) => {
+      const starsHtml = [0, 1, 2].map((i) => miniStarSvgMarkup(i < stars, 12)).join('');
+      return `<div class="record-shift${stars > 0 ? ' has-stars' : ''}" aria-label="Shift ${idx + 1}: ${stars} of 3 stars">
+        <span class="record-shift-num">${idx + 1}</span>
+        <span class="record-shift-stars">${starsHtml}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+function renderTitleRecord() {
+  const snap = recordStore.getSnapshot();
+  if (titleRecordStars) titleRecordStars.textContent = String(snap.totalStars);
+  if (titleRecordBest) titleRecordBest.textContent = String(snap.bestScore);
+  renderRecordRow(titleDayShifts, snap.sets.day);
+  renderRecordRow(titleNightShifts, snap.sets.night);
 }
 
 function readUrlOptions() {
@@ -227,10 +264,11 @@ function startNewRun({ anchorSec = null, freshStart = false } = {}) {
   clearScheduledUi();
   if (uiState.waveSets.length === 0) return;
   const urlOpts = readUrlOptions();
-  const activeWaves = uiState.waveSets[uiState.nextWaveSetIndex % uiState.waveSets.length];
+  const activeSet = uiState.waveSets[uiState.nextWaveSetIndex % uiState.waveSets.length];
   uiState.nextWaveSetIndex = (uiState.nextWaveSetIndex + 1) % uiState.waveSets.length;
-  const config = buildConfigForWaves(activeWaves, urlOpts);
-  uiState.run = createRun(config, activeWaves, urlOpts.seed);
+  uiState.currentWaveSetKey = activeSet.key;
+  const config = buildConfigForWaves(activeSet.waves, urlOpts);
+  uiState.run = createRun(config, activeSet.waves, urlOpts.seed);
   uiState.beatMs = uiState.run.config.beatMs;
   uiState.shift1HintDismissed = false;
   uiState.placingRiveter = false;
@@ -560,6 +598,16 @@ function showShiftEndModal() {
     )
     .join('');
 
+  const shiftRecord = recordStore.recordShiftStars(
+    uiState.currentWaveSetKey,
+    summary.shiftNumber - 1,
+    starRes.stars
+  );
+  renderTitleRecord();
+
+  shiftEndNewBest.classList.add('hidden');
+  shiftEndNewBest.classList.remove('is-pop');
+
   const nowSec = gameAudio.getClockSec();
   uiState.starRevealQueue = [];
   for (let i = 0; i < reqs.length; i++) {
@@ -568,7 +616,11 @@ function showShiftEndModal() {
       index: i,
       size: reqs[i].size,
       atSec: nowSec + STAR_REVEAL_START_SEC + uiState.starRevealQueue.length * STAR_REVEAL_STEP_SEC,
+      showNewBest: false,
     });
+  }
+  if (shiftRecord.isNewBest && uiState.starRevealQueue.length > 0) {
+    uiState.starRevealQueue[uiState.starRevealQueue.length - 1].showNewBest = true;
   }
 
   shiftEndStarsSummary.textContent = `${starRes.stars} OF 3 STARS`;
@@ -975,7 +1027,14 @@ function showRunEndScreen() {
   runEndBanner.classList.toggle('banner-ember', !survived);
   runEndHeadline.textContent = survived ? 'WORKSHOP SAVED' : 'WORKSHOP BREACHED';
 
+  const scoreRecord = recordStore.recordRunScore(run.score);
+  renderTitleRecord();
+
   runEndScore.textContent = String(run.score);
+  runEndBestScore.textContent = String(scoreRecord.bestScore);
+  const beatBestScore = scoreRecord.isNewBest && run.score > 0;
+  runEndBestScore.classList.toggle('is-new-best', beatBestScore);
+  runEndNewBest.classList.toggle('hidden', !beatBestScore);
 
   let totalStars = 0;
   let maxStars = 0;
@@ -1027,6 +1086,11 @@ function revealStarAt(item) {
   }
   if (req) {
     req.classList.remove('muted');
+  }
+  if (item.showNewBest) {
+    shiftEndNewBest.classList.remove('hidden', 'is-pop');
+    void shiftEndNewBest.offsetWidth;
+    shiftEndNewBest.classList.add('is-pop');
   }
   gameAudio.playStar();
 }
@@ -1204,6 +1268,7 @@ async function tryLoadOptionalWaves(url) {
 // ==================== BOOT ====================
 async function boot() {
   renderSoundToggle();
+  renderTitleRecord();
   gameAudio.preloadRaw();
 
   const urlOpts = readUrlOptions();
@@ -1217,11 +1282,11 @@ async function boot() {
     if (errors.length > 0) {
       throw new Error(`Invalid waves: ${errors.join('; ')}`);
     }
-    const waveSets = [wavesA];
+    const waveSets = [{ key: 'day', waves: wavesA }];
     if (!urlOpts.hasCustomWavesUrl) {
       const wavesB = await tryLoadOptionalWaves(VARIANT_WAVES_URL);
       if (wavesB) {
-        waveSets.push(wavesB);
+        waveSets.push({ key: 'night', waves: wavesB });
       }
     }
     uiState.waveSets = waveSets;
