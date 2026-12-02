@@ -1,5 +1,5 @@
 import { runSchedule } from './engine.js';
-import { ENCOUNTERS, ENCOUNTER_ORDER } from './encounters.js';
+import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor } from './encounters.js';
 
 export const BASELINE_POLICIES = {
   forward_only: {
@@ -138,7 +138,7 @@ export function verifyAll1024Schedules(beats = 10) {
   };
 }
 
-export function findWinningSingleTapBeats(encounter, maxCandidateBeat = 6, maxBeats = 16) {
+export function findWinningSingleTapBeats(encounter, maxCandidateBeat = 6, maxBeats = beatLimitFor(encounter)) {
   const winners = [];
   for (let beat = 1; beat <= maxCandidateBeat; beat++) {
     const { outcome } = runSchedule(encounter, (_, b) => b === beat, { maxBeats });
@@ -149,10 +149,12 @@ export function findWinningSingleTapBeats(encounter, maxCandidateBeat = 6, maxBe
   return winners;
 }
 
-export function evaluatePoliciesOnEncounter(encounter, maxBeats = 16) {
+// `runOptions` go to runSchedule as they are, for example { capBeat } to run
+// the bots under the engine's shift cap (R12) as the harness runs the player.
+export function evaluatePoliciesOnEncounter(encounter, maxBeats = beatLimitFor(encounter), runOptions = {}) {
   const results = {};
   for (const [id, policy] of Object.entries(BASELINE_POLICIES)) {
-    const { outcome } = runSchedule(encounter, policy.fn, { maxBeats });
+    const { outcome } = runSchedule(encounter, policy.fn, { ...runOptions, maxBeats });
     results[id] = {
       id,
       label: policy.label,
@@ -182,8 +184,12 @@ export function evaluateAllEncountersSummary() {
   });
 }
 
-export function compareRunAgainstBaselines(encounter, runOutcome) {
-  const baselines = evaluatePoliciesOnEncounter(encounter);
+// The bots get the same beat budget as the player: the encounter's own limit
+// (beatLimitFor), unless the caller passes the limit the run actually had. The
+// harness passes that limit to the engine as capBeat, so a raider still on the
+// belt at the cap breaches (R12); the bots run under the same cap.
+export function compareRunAgainstBaselines(encounter, runOutcome, maxBeats = beatLimitFor(encounter)) {
+  const baselines = evaluatePoliciesOnEncounter(encounter, maxBeats, { capBeat: maxBeats });
   const lastSafe = baselines.last_safe_raider;
   const beatsLastSafe =
     runOutcome.breaches < lastSafe.breaches ||

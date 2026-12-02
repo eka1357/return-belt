@@ -25,13 +25,13 @@
         </div>
 
         <div class="playtest-badge hidden" id="playtestBadge">
-          <span id="shiftLabel">SHIFT 1 / 6</span>
+          <span id="shiftLabel">SHIFT 1</span>
           <span class="seed-tag" id="seedLabel">SEED 101</span>
         </div>
 
         <div class="hud-right">
-          <div class="beat-chip">
-            <span id="beatText">BEAT 0</span>
+          <div class="beat-chip" id="beatChip">
+            <span id="beatText">READY 3</span>
             <div class="beat-progress-track">
               <div class="beat-progress-fill" id="beatProgressFill"></div>
             </div>
@@ -47,6 +47,10 @@
 
       <!-- Live SVG Workshop -->
       <section class="stage-wrap" aria-label="Workshop conveyor">
+        <div class="count-in-banner is-hidden" id="countInBanner" aria-live="polite">
+          <span class="count-in-word">READY</span>
+          <span class="count-in-num" id="countInNum">3</span>
+        </div>
         <svg
           id="workshopSvg"
           class="workshop-svg"
@@ -113,7 +117,7 @@
       <section class="overlay hidden" id="playtestDoneOverlay">
         <div class="result-card">
           <span class="verdict-badge badge-neutral">SESSION COMPLETE</span>
-          <h2 class="result-title">All 6 Shifts Finished</h2>
+          <h2 class="result-title" id="playtestDoneTitle">All Shifts Finished</h2>
           <p class="done-note">
             Thanks for playing! Please hand the phone back.
           </p>
@@ -137,12 +141,14 @@
               <button type="button" class="lab-pill" data-lab-enc="EASY_B">Control Easy B</button>
               <button type="button" class="lab-pill" data-lab-enc="U1">Unseen U1</button>
               <button type="button" class="lab-pill" data-lab-enc="U2">Unseen U2</button>
+              <button type="button" class="lab-pill" data-lab-enc="U3">Unseen U3</button>
+              <button type="button" class="lab-pill" data-lab-enc="U4">Unseen U4</button>
             </div>
             <div class="lab-row">
               <label for="seedInput">Seed:</label>
               <input id="seedInput" type="number" value="101" min="1" max="999999" />
               <button type="button" class="small-btn" id="startPlaytestBtn">
-                Start Blind 6-Shift
+                Start Blind Playtest
               </button>
             </div>
             <div class="lab-row" id="newTesterRow">

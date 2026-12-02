@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG, resolveConfig } from './config.js';
+import { beatLimitFor } from './encounters.js';
 
 // Kept for existing importers. The engine itself reads state.config.
 export const CELL_MIN = 0;
@@ -584,7 +585,7 @@ export function evaluateOutcome(state, encounter) {
 
 export function runSchedule(encounter, tapScheduleOrPolicy, options = {}) {
   const isPolicy = typeof tapScheduleOrPolicy === 'function';
-  const maxBeats = options.maxBeats ?? (isPolicy ? 16 : 10);
+  const maxBeats = options.maxBeats ?? beatLimitFor(encounter);
   const state = createInitialState(encounter, {
     ...options,
     stopOnBreach: options.stopOnBreach ?? false,
