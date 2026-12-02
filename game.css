@@ -1333,8 +1333,18 @@ body {
 
 /* ==================== SHOP SCREEN (matches art/frames/02-shop.png) ==================== */
 .screen-shop {
+  --shop-usable-h: calc(100dvh - var(--safe-top) - var(--safe-bottom));
   justify-content: space-between;
-  padding-bottom: calc(var(--safe-bottom) + 8px);
+  padding-bottom: calc(var(--safe-bottom) + clamp(4px, calc(var(--shop-usable-h) * 0.01), 8px));
+}
+
+.screen-shop .top-bar {
+  padding: calc(var(--safe-top) + clamp(3px, calc(var(--shop-usable-h) * 0.008), 6px)) 12px
+    clamp(4px, calc(var(--shop-usable-h) * 0.01), 7px);
+}
+
+.screen-shop .hud-pill {
+  height: clamp(38px, calc(var(--shop-usable-h) * 0.072), 46px);
 }
 
 .shop-title-pill {
@@ -1375,13 +1385,13 @@ body {
 .shop-preview-wrap {
   flex: 0 1 auto;
   min-height: 0;
-  padding: 4px 12px 2px;
+  padding: clamp(2px, calc(var(--shop-usable-h) * 0.006), 4px) 12px 2px;
 }
 
 .shop-belt-svg {
   width: 100%;
   height: auto;
-  max-height: clamp(144px, 24.5dvh, 198px);
+  max-height: clamp(114px, calc(var(--shop-usable-h) * 0.228), 196px);
   aspect-ratio: 366 / 204;
   display: block;
   margin: 0 auto;
@@ -1396,24 +1406,25 @@ body {
   fill-opacity: 0.42;
 }
 
-/* Next-Shift Preview Strip (above Shop cards, fits 360x640 cleanly) */
+/* Next-Shift Preview Strip (above Shop cards; fits up to 8 raiders @ 5 HP at 360px wide) */
 .next-shift-preview {
   flex: 0 0 auto;
-  margin: 2px 12px 4px;
-  padding: 5px 8px 6px;
+  margin: 2px 12px clamp(2px, calc(var(--shop-usable-h) * 0.005), 4px);
+  padding: clamp(4px, calc(var(--shop-usable-h) * 0.008), 5px) 7px
+    clamp(4px, calc(var(--shop-usable-h) * 0.009), 6px);
   border-radius: 13px;
   background: var(--slate-deep);
   border: 2.6px solid var(--ink);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: clamp(2px, calc(var(--shop-usable-h) * 0.005), 3px);
 }
 
 .preview-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
   min-height: 27px;
 }
 
@@ -1421,25 +1432,40 @@ body {
   font-size: 12px;
   line-height: 1;
   font-weight: 900;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   color: var(--brass-hi);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .preview-raiders {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
+}
+
+.preview-raiders.is-dense {
+  gap: 1.5px;
 }
 
 .preview-raider-svg {
   display: block;
-  flex-shrink: 0;
+  flex: 0 1 30px;
+  min-width: 0;
+  max-width: 30px;
+  width: 100%;
+  height: auto;
+}
+
+.preview-raiders.is-dense .preview-raider-svg {
+  flex: 1 1 0;
+  max-width: 24px;
+  min-width: 0;
+  width: 100%;
+  height: auto;
 }
 
 .preview-bolts {
@@ -1447,7 +1473,7 @@ body {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 8px;
   background: var(--panel);
   border: 2px solid var(--ink);
@@ -1475,26 +1501,26 @@ body {
 .shop-cards {
   flex: 1 1 0;
   min-height: 0;
-  padding: 2px 12px 4px;
+  padding: 2px 12px clamp(2px, calc(var(--shop-usable-h) * 0.006), 4px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: clamp(5px, 0.9dvh, 9px);
+  gap: clamp(4px, calc(var(--shop-usable-h) * 0.008), 9px);
 }
 
 .shop-card {
   position: relative;
   flex: 1 1 0;
-  min-height: 0;
+  min-height: 68px;
   max-height: 112px;
   border-radius: 16px;
   background: var(--panel);
   border: 3.2px solid var(--ink);
   box-shadow: 0 4px 0 var(--ink);
-  padding: clamp(5px, 1dvh, 10px) 10px;
+  padding: clamp(4px, calc(var(--shop-usable-h) * 0.009), 10px) 10px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   text-align: left;
   cursor: pointer;
 }
@@ -1546,8 +1572,8 @@ body {
 
 .card-icon-box {
   position: relative;
-  width: clamp(56px, 15vw, 74px);
-  height: clamp(54px, 8dvh, 78px);
+  width: clamp(50px, 14.5vw, 74px);
+  height: clamp(46px, calc(var(--shop-usable-h) * 0.088), 78px);
   border-radius: 13px;
   background: var(--slate-deep);
   border: 2.8px solid var(--teal);
@@ -1576,12 +1602,12 @@ body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: clamp(1px, calc(var(--shop-usable-h) * 0.004), 3px);
 }
 
 .card-title {
-  font-size: clamp(16.5px, 2.5dvh, 18.5px);
-  line-height: 1.15;
+  font-size: clamp(15.5px, calc(var(--shop-usable-h) * 0.027), 18.5px);
+  line-height: 1.12;
   font-weight: 900;
   color: var(--bone);
 }
@@ -1591,15 +1617,15 @@ body {
 }
 
 .card-desc {
-  font-size: 13px;
-  line-height: 1.25;
+  font-size: clamp(12px, calc(var(--shop-usable-h) * 0.021), 13px);
+  line-height: 1.18;
   font-weight: 700;
   color: var(--bone-muted);
 }
 
 .card-desc-hi {
-  font-size: 13px;
-  line-height: 1.25;
+  font-size: clamp(12px, calc(var(--shop-usable-h) * 0.021), 13px);
+  line-height: 1.18;
   font-weight: 800;
   color: var(--teal-hi);
 }
@@ -1614,13 +1640,13 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(3px, 0.7dvh, 6px);
+  gap: clamp(2px, calc(var(--shop-usable-h) * 0.006), 6px);
 }
 
 .buy-btn {
   position: relative;
   width: 76px;
-  height: clamp(50px, 7.6dvh, 74px);
+  height: clamp(44px, calc(var(--shop-usable-h) * 0.084), 74px);
   border-radius: 13px;
   border: 3px solid var(--ink);
   background: var(--teal);
@@ -1630,9 +1656,9 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  box-shadow: 0 5px 0 var(--teal-lip), 0 5px 0 3px var(--ink);
-  margin-bottom: 5px;
+  gap: 2px;
+  box-shadow: 0 4px 0 var(--teal-lip), 0 4px 0 3px var(--ink);
+  margin-bottom: 4px;
   cursor: pointer;
 }
 
@@ -1650,7 +1676,7 @@ body {
 
 .buy-btn.is-placing {
   background: var(--brass);
-  box-shadow: 0 5px 0 var(--brass-lip), 0 5px 0 3px var(--ink);
+  box-shadow: 0 4px 0 var(--brass-lip), 0 4px 0 3px var(--ink);
 }
 
 .buy-btn.is-placing::before {
@@ -1667,14 +1693,14 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: clamp(20px, 3dvh, 23px);
+  font-size: clamp(19px, calc(var(--shop-usable-h) * 0.034), 23px);
   line-height: 1;
   font-weight: 900;
 }
 
 .locked-price-box {
   width: 78px;
-  height: clamp(38px, 6.2dvh, 48px);
+  height: clamp(32px, calc(var(--shop-usable-h) * 0.06), 48px);
   border-radius: 12px;
   background: var(--slate-deep);
   border: 2.6px solid var(--panel-border);
@@ -1682,7 +1708,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: clamp(19px, 2.9dvh, 22px);
+  font-size: clamp(18px, calc(var(--shop-usable-h) * 0.032), 22px);
   font-weight: 900;
   color: var(--bone-muted);
 }
@@ -1690,7 +1716,7 @@ body {
 /* Bone on solid Ember fill for NEED N (never Ember text < 19px!) */
 .need-chip {
   width: 78px;
-  height: clamp(22px, 3.6dvh, 28px);
+  height: clamp(20px, calc(var(--shop-usable-h) * 0.038), 28px);
   border-radius: 8px;
   background: var(--ember);
   border: 2.4px solid var(--ink);
@@ -1705,7 +1731,7 @@ body {
 
 .owned-chip {
   width: 78px;
-  height: 36px;
+  height: clamp(32px, calc(var(--shop-usable-h) * 0.056), 36px);
   border-radius: 10px;
   background: var(--teal-lo);
   border: 2.6px solid var(--ink);
@@ -1721,6 +1747,13 @@ body {
 .shop-footer {
   flex: 0 0 auto;
   padding: 2px 12px 0;
+}
+
+.shop-footer .btn-brass-cta {
+  height: clamp(44px, calc(var(--shop-usable-h) * 0.082), 64px);
+  font-size: clamp(19px, calc(var(--shop-usable-h) * 0.033), 23px);
+  box-shadow: 0 5px 0 var(--brass-lip), 0 5px 0 3.5px var(--ink);
+  margin-bottom: 5px;
 }
 
 /* ==================== RUN END SCREEN ==================== */

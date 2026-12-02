@@ -87,19 +87,43 @@ export function miniStarSvgMarkup(earned, size = 14) {
 }
 
 /**
- * Compact raider icon with HP pips for the Shop next-shift preview.
- * Matches appendRaiderArt silhouettes: 2-HP Scrapper, 3-HP Plated, 4-HP Brute.
+ * Compact raider icon with HP pips (or numeric HP badge when compact for 6+ raiders)
+ * for the Shop next-shift preview.
+ * Supports up to 5 HP (Overtime) and matches appendRaiderArt silhouettes:
+ * 2-HP Scrapper, 3-HP Plated, 4-5 HP Brute.
  */
-export function miniRaiderSvgMarkup(hp = 2) {
-  const count = Math.max(1, Math.min(5, Math.floor(hp)));
+export function miniRaiderSvgMarkup(hp = 2, { compact = false } = {}) {
+  const count = Math.max(1, Math.min(9, Math.floor(hp)));
   const isPlated = count === 3;
   const isBrute = count >= 4;
+  const bodyFill = count >= 5 ? '#B52D1A' : isBrute ? '#C93D26' : PALETTE.ember;
+  const visorFill = isBrute ? PALETTE.brassHi : PALETTE.bone;
 
-  // Compact HP pip bar across the top (width fits cleanly in 32-unit viewBox)
-  const pipW = count >= 4 ? 5 : 6;
-  const pipGap = 1.6;
+  if (compact || count > 5) {
+    const extraHead = isBrute
+      ? `<polygon points="-7.5,-0.5 -5,-4.5 -2.5,-1" fill="${PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="1.4" stroke-linejoin="round" />
+         <polygon points="7.5,-0.5 5,-4.5 2.5,-1" fill="${PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="1.4" stroke-linejoin="round" />`
+      : isPlated
+        ? `<rect x="-9" y="-1.5" width="18" height="4" rx="2" fill="${PALETTE.panelMid}" stroke="${PALETTE.ink}" stroke-width="1.4" />`
+        : '';
+
+    const badgeStroke = count >= 5 ? PALETTE.brass : PALETTE.ink;
+    return `<svg class="preview-raider-svg is-compact" viewBox="-11 -17 22 31" width="20" height="27" role="img" aria-label="${count} HP raider" data-hp="${count}">
+      <rect x="-9.5" y="-16" width="19" height="13" rx="3.8" fill="${PALETTE.slateDeep}" stroke="${badgeStroke}" stroke-width="1.8" />
+      <text x="0" y="-4.8" text-anchor="middle" fill="${PALETTE.bone}" font-size="13.6" font-weight="900">${count}</text>
+      <rect x="-9" y="8" width="18" height="4.8" rx="2.4" fill="${PALETTE.slate}" stroke="${PALETTE.ink}" stroke-width="1.6" />
+      <path d="M -9,8.5 L -9,2.5 C -9,-1 -5.8,-2.5 0,-2.5 C 5.8,-2.5 9,-1 9,2.5 L 9,8.5 Z" fill="${bodyFill}" stroke="${PALETTE.ink}" stroke-width="1.8" stroke-linejoin="round" />
+      ${extraHead}
+      <rect x="-3.5" y="1" width="10" height="4.8" rx="2" fill="${PALETTE.slate}" stroke="${PALETTE.ink}" stroke-width="1.3" />
+      <rect x="1" y="2.2" width="4.2" height="2.4" rx="1" fill="${visorFill}" />
+    </svg>`;
+  }
+
+  // Compact HP pip bar across the top (fits 1..5 pips cleanly in 34-unit viewBox)
+  const pipW = count >= 5 ? 4.4 : count === 4 ? 5 : 6;
+  const pipGap = count >= 5 ? 1.1 : 1.6;
   const totalPipW = count * pipW + (count - 1) * pipGap;
-  const barW = Math.max(20, totalPipW + 6);
+  const barW = Math.max(20, totalPipW + 4.6);
   const startX = -totalPipW / 2;
   let pipsHtml = `<rect x="${(-barW / 2).toFixed(1)}" y="-17.5" width="${barW.toFixed(1)}" height="8.5" rx="3.2" fill="${PALETTE.slateDeep}" stroke="${PALETTE.ink}" stroke-width="1.8" />`;
   for (let i = 0; i < count; i++) {
@@ -113,9 +137,6 @@ export function miniRaiderSvgMarkup(hp = 2) {
     : isPlated
       ? `<rect x="-11.5" y="-6.5" width="23" height="5.5" rx="2.6" fill="${PALETTE.panelMid}" stroke="${PALETTE.ink}" stroke-width="1.8" />`
       : '';
-
-  const bodyFill = isBrute ? '#C93D26' : PALETTE.ember;
-  const visorFill = isBrute ? PALETTE.brassHi : PALETTE.bone;
 
   return `<svg class="preview-raider-svg" viewBox="-17 -19 34 31" width="30" height="27" role="img" aria-label="${count} HP raider" data-hp="${count}">
     ${pipsHtml}
