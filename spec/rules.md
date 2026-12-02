@@ -81,7 +81,7 @@ cleared by the end of beat schedule length + `capExtraBeats` (20), it ends there
 breach, bolts on the belt are stranded (neither banked nor scrapped), and bolts
 not yet dropped are lost. Until a shift ends it is not finished (`finished:
 false`, `endReason: null`).
-[`[R12] a shift ends on the beat its schedule is spent and the belt is empty`, `[R12] at the cap (schedule length + 20) every raider left counts as a breach and the shift ends`, `[R12] raiders still waiting to board at the cap also count as breaches`]
+[`[R12] a shift ends on the beat its schedule is spent and the belt is empty`, `[R12] at the cap (schedule length + 20) every raider left counts as a breach and the shift ends`, `[R12] raiders still waiting to board at the cap also count as breaches`, `[R12] harness runs: the engine's own cap (capBeat = the encounter's limit) ends every run, with finished and endReason right at the cap`]
 
 *Countdown and the cap.* The countdown (`getNextLoadInfo`) never promises a
 drop the rules cannot deliver. The engine computes it by running itself

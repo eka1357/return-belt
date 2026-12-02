@@ -11,7 +11,7 @@ import { cloneSnapshot, createInitialState, evaluateOutcome, getNextLoadInfo, ru
 import { DEFAULT_CONFIG, resolveConfig } from '../src/sim/config.js';
 import { validateWaves } from '../src/sim/waves.js';
 import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor } from '../src/sim/encounters.js';
-import { evaluatePoliciesOnEncounter, findWinningSingleTapBeats } from '../src/sim/policies.js';
+import { BASELINE_POLICIES, compareRunAgainstBaselines, evaluatePoliciesOnEncounter, findWinningSingleTapBeats } from '../src/sim/policies.js';
 import * as api from '../src/sim/api.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -796,4 +796,50 @@ test('[data] validateWaves rejects duplicate explicit IDs in a shift', () => {
   const dup = wavesOf(shiftOf([{ beat: 1, type: 'bolt', id: 'x' }, { beat: 2, type: 'raider', hp: 2, id: 'x' }]));
   assert.match(validateWaves(dup).join(), /duplicate id "x"/);
   assert.deepEqual(validateWaves(wavesOf(shiftOf([{ beat: 1, type: 'bolt', id: 'x' }]), shiftOf([{ beat: 1, type: 'bolt', id: 'x' }]))), [], 'IDs are per shift');
+});
+
+test('[R12] harness runs: the engine\'s own cap (capBeat = the encounter\'s limit) ends every run, with finished and endReason right at the cap', () => {
+  // As src/app/main.js builds a run: committed mode, stopOnBreach, capBeat = beatLimitFor.
+  const ends = {};
+  for (const id of ENCOUNTER_ORDER) {
+    const enc = ENCOUNTERS[id];
+    const limit = beatLimitFor(enc);
+    for (let mask = 0; mask < 1 << 10; mask++) {
+      const s = createInitialState(enc, { mode: 'committed', stopOnBreach: true, capBeat: limit });
+      while (!s.finished) {
+        assert.ok(s.beat < limit, `${id} ${mask}: still running after beat ${s.beat}`);
+        assert.equal(s.endReason, null);
+        stepBeat(s, Boolean(mask & (1 << s.beat)));
+      }
+      const key = `${id} ${s.endReason}`;
+      ends[key] = (ends[key] || 0) + 1;
+      assert.ok(s.beat <= limit, `${id} ${mask}: ended after the cap`);
+      if (s.endReason === 'cap') {
+        assert.equal(s.beat, limit, `${id} ${mask}: the cap ends the run exactly on beat ${limit}`);
+        assert.ok(s.raiders.every((r) => r.status !== 'alive'), 'raiders left at the cap have breached');
+        assert.ok(s.bolts.every((b) => b.status !== 'on_belt'), 'bolts left at the cap are stranded');
+        assert.equal(s.beatLog[s.beatLog.length - 1].beat, limit);
+      } else {
+        assert.ok(['cleared', 'breach_stop'].includes(s.endReason), `${id} ${mask}: ${s.endReason}`);
+      }
+      const out = evaluateOutcome(s, enc);
+      assert.deepEqual([out.finished, out.endReason], [true, s.endReason]);
+      if (s.endReason === 'cap') assert.equal(out.win, false, 'a capped run is never a win');
+    }
+  }
+  // U3 and U4 do reach their 10-beat cap; the other encounters never reach 20.
+  assert.ok(ends['U3 cap'] > 0 && ends['U4 cap'] > 0, JSON.stringify(ends));
+  for (const id of ['A', 'B', 'EASY_A', 'EASY_B', 'U1', 'U2']) assert.equal(ends[`${id} cap`], undefined, id);
+
+  // A raider stalled to the cap breaches there, for the player and for the bots
+  // telemetry compares with: same rules, same cap.
+  for (const id of ['U3', 'U4']) {
+    const enc = ENCOUNTERS[id];
+    const limit = beatLimitFor(enc);
+    const lastSafe = BASELINE_POLICIES.last_safe_raider.fn;
+    const player = runSchedule(enc, lastSafe, { maxBeats: limit, capBeat: limit }).outcome;
+    const cmp = compareRunAgainstBaselines(enc, player);
+    assert.equal(cmp.matchesLastSafe, true, `${id}: playing exactly like last-safe matches it`);
+    assert.equal(cmp.baselines.last_safe_raider.breaches, player.breaches);
+  }
 });
