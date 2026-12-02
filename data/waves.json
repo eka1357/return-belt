@@ -2,11 +2,86 @@
   "version": 1,
   "shifts": [
     {
-      "id": "placeholder-fixture-a",
-      "note": "Placeholder that proves the format. Reproduces fixture A: a 2-HP raider boards on beat 1, takes a riveter hit on beat 3 and stands on cell 4 with 1 HP after beat 4, when the bolt dropped on beat 4 stands on cell 1. Shift beat 4+k equals fixture beat k. Of all single taps, only shift beat 6 (fixture beat 2) saves both.",
+      "id": "shift-1",
+      "note": "Teaching shift. Two Scrappers far apart, three bolts clear of any pulse. Tapping right after a raider passes the riveter reaches par.",
+      "parBolts": 3,
       "entries": [
         { "beat": 1, "type": "raider", "hp": 2 },
-        { "beat": 4, "type": "bolt" }
+        { "beat": 9, "type": "bolt" },
+        { "beat": 14, "type": "raider", "hp": 2 },
+        { "beat": 22, "type": "bolt" },
+        { "beat": 26, "type": "bolt" }
+      ]
+    },
+    {
+      "id": "shift-2",
+      "note": "Three Scrappers. Bolts are due at the loader when the first two raiders would be reversed right after the riveter, so that early pulse scraps one.",
+      "parBolts": 5,
+      "entries": [
+        { "beat": 3, "type": "raider", "hp": 2 },
+        { "beat": 9, "type": "bolt" },
+        { "beat": 11, "type": "raider", "hp": 2 },
+        { "beat": 19, "type": "bolt" },
+        { "beat": 21, "type": "raider", "hp": 2 },
+        { "beat": 26, "type": "bolt" },
+        { "beat": 31, "type": "bolt" },
+        { "beat": 40, "type": "bolt" }
+      ]
+    },
+    {
+      "id": "shift-3",
+      "note": "Two Scrappers, two Plated. Bolt drops crowd the second Scrapper's natural pulse.",
+      "parBolts": 6,
+      "entries": [
+        { "beat": 3, "type": "raider", "hp": 2 },
+        { "beat": 12, "type": "raider", "hp": 3 },
+        { "beat": 16, "type": "bolt" },
+        { "beat": 23, "type": "raider", "hp": 2 },
+        { "beat": 24, "type": "bolt" },
+        { "beat": 25, "type": "bolt" },
+        { "beat": 30, "type": "bolt" },
+        { "beat": 34, "type": "bolt" },
+        { "beat": 37, "type": "raider", "hp": 3 },
+        { "beat": 45, "type": "bolt" }
+      ]
+    },
+    {
+      "id": "shift-4",
+      "note": "Five mixed raiders, two Plated close together (beats 27 and 29).",
+      "parBolts": 7,
+      "entries": [
+        { "beat": 2, "type": "raider", "hp": 2 },
+        { "beat": 6, "type": "bolt" },
+        { "beat": 14, "type": "raider", "hp": 2 },
+        { "beat": 19, "type": "bolt" },
+        { "beat": 23, "type": "bolt" },
+        { "beat": 24, "type": "bolt" },
+        { "beat": 27, "type": "raider", "hp": 3 },
+        { "beat": 29, "type": "raider", "hp": 3 },
+        { "beat": 37, "type": "raider", "hp": 3 },
+        { "beat": 41, "type": "bolt" },
+        { "beat": 43, "type": "bolt" },
+        { "beat": 50, "type": "bolt" }
+      ]
+    },
+    {
+      "id": "shift-5",
+      "note": "Five mixed raiders, the Brute last but one (beat 38), eight bolts. A second riveter on cell 4 or 5 saves a tap here that cells 1 and 2 cannot.",
+      "parBolts": 8,
+      "entries": [
+        { "beat": 3, "type": "raider", "hp": 2 },
+        { "beat": 4, "type": "bolt" },
+        { "beat": 7, "type": "bolt" },
+        { "beat": 12, "type": "raider", "hp": 3 },
+        { "beat": 19, "type": "bolt" },
+        { "beat": 24, "type": "raider", "hp": 3 },
+        { "beat": 31, "type": "raider", "hp": 2 },
+        { "beat": 33, "type": "bolt" },
+        { "beat": 38, "type": "raider", "hp": 4 },
+        { "beat": 41, "type": "bolt" },
+        { "beat": 50, "type": "bolt" },
+        { "beat": 51, "type": "bolt" },
+        { "beat": 55, "type": "bolt" }
       ]
     }
   ]
