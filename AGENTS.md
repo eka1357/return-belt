@@ -4,7 +4,7 @@ Return Belt is a one-button tower defense for the Meta Horizon Creator Competiti
 
 Who writes where. Everyone else proposes changes in a pull request comment.
 - src/sim/, test/, data/, spec/rules.md, spec/horizon/ except notes.md, package.json, server.mjs: Claude Code
-- tools/: Codex
+- tools/: Codex. For the sound kit, Codex owns tools/audio/ (synthesis and rendering) and assets/audio/ (rendered WAVs and their guide).
 - src/app/, index.html, styles.css, art/, spec/horizon/notes.md, qa/ except qa/horizon-log.md and qa/playtests/raw/: Antigravity
 - qa/horizon-log.md, qa/playtests/raw/, PLAYTEST_SHEET.md: Eka (the human)
 
