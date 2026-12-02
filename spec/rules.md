@@ -192,6 +192,21 @@ with and without `stopOnBreach`. `data/waves.json` holds a placeholder shift
 that reproduces fixture A beat for beat using only wave entries.
 [`[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule`, `[regression] single-tap winners and baseline bot results match the frozen engine on all eight encounters`, `[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat`]
 
+## Horizon port
+
+`spec/horizon/BeltSim.ts` is a TypeScript port of the committed-mode beat
+(direction, drops with the hold, movement, hits, breaches, scrap and bank, cap,
+end check) for the Horizon Studio spike. It must give the same beat log as the
+engine; a rule change here needs the same change there. `spec/horizon/fixtures.md`
+is generated from the engine (`node src/sim/fixtures-export.mjs`) and must be
+regenerated when an outcome changes. Fixture W is a frozen copy of the
+placeholder shift `data/waves.json` had on 2026-12-02; it is not read from that
+file. Its cases (fixtures A and B with a tap on
+beat 1 and on beat 2, fixture W with taps on beats 2 and 3, fixture A with no
+tap) show every rule the spike includes, and removing any one of those rules
+from the port changes at least one case.
+[`[port] BeltSim.ts matches the JS engine beat by beat on fixtures A and B under every 10-beat tap schedule` and `[port] BeltSim.ts also matches on every other encounter and on capped wave shifts with raiders boarding and held drops`, both in `test/belt-sim-port.test.mjs` (skipped where Node cannot run TypeScript); `[port] every rule the spike includes changes at least one fixture table when it is removed from BeltSim.ts`; `[horizon] spec/horizon/fixtures.md is up to date with the engine (regenerate: node src/sim/fixtures-export.mjs)` , `[horizon] fixture W is frozen: its own entries, never read from data/waves.json` and `[horizon] the fixture cases show every rule the spike includes, and W is needed for the ones A and B never show` in `test/fixtures-export.test.mjs`]
+
 ## Config
 
 All values live in `DEFAULT_CONFIG` (`src/sim/config.js`) and can be overridden
