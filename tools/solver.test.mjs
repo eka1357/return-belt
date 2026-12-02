@@ -10,7 +10,7 @@ test('exact pars replay and match enumeration of all ten-beat schedules', () => 
   const audit = verifyAll1024Schedules();
   assert.deepEqual([audit.total, audit.winA, audit.winB, audit.winBoth], [1024, 16, 32, 0]);
   for (const wave of Object.values(ENCOUNTERS)) {
-    const par = solve(wave);
+    const par = solve(wave, { maxBeats: 10 });
     const replay = runSchedule(wave, (_, beat) => par.schedule.includes(beat), { maxBeats: 10 });
     assert.equal(replay.outcome.win, true);
     assert.deepEqual(replay.outcome.acceptedTapBeats, par.schedule);
@@ -27,6 +27,14 @@ test('exact pars replay and match enumeration of all ten-beat schedules', () => 
     assert.deepEqual([...first].sort(), wave.expectedWinningSingleBeats);
     assert.ok(first.has(par.schedule[0]));
   }
+});
+
+test('solver uses the playtest limit unless the caller overrides it', () => {
+  const wave = { loads: [{ beat: 15 }] }; // Banks on beat 20.
+  assert.equal(solve(wave).banks, 1);
+  const shorter = { ...wave, maxBeats: 19 };
+  assert.equal(solve(shorter).banks, 0);
+  assert.equal(solve(shorter, { maxBeats: 20 }).banks, 1);
 });
 
 test('shift gate, equipment at cap, and shared optimal placement including ties', () => {

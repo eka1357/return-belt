@@ -11,7 +11,7 @@
    npm start
    ```
 2. Connect the phone to the **same Wi-Fi network** (`192.168.0.4` on this machine, or use the exact LAN URL printed by `npm start`).
-3. Open the **Blind Shuffled Playtest URL** on the phone browser (hides encounter names `A/B/EASY/U1/U2` and displays neutral `SHIFT 1 / 6` + `SEED`):
+3. Open the **Blind Shuffled Playtest URL** on the phone browser (hides encounter names `A/B/EASY/U1–U4` and displays neutral `SHIFT 1 / 8` + `SEED`):
    - Tester 1: `http://192.168.0.4:4173/?mode=playtest&seed=101`
    - Tester 2: `http://192.168.0.4:4173/?mode=playtest&seed=202`
    - Tester 3: `http://192.168.0.4:4173/?mode=playtest&seed=303`
@@ -28,6 +28,7 @@
 - After the tester stops or finishes/retries, ask **once**:
   > **“What changed your decision?”**
 - Record whether they mention the **bolt / loader / cargo** (keep signal) vs only watching the **raider** or memorizing a beat.
+- U3 and U4 run 10 beats (every other shift runs 20), and the beat chip shows it (`BEAT 3 / 10`).
 
 ---
 
@@ -41,6 +42,8 @@
 | `EASY_B` | Control | 1-HP raider @ 4, bolt loads @ Beat 4 | **Beat 1 or 2** | FAIL (Breach B2) | FAIL (Scrap B6) | FAIL (On belt) | PASS (Tap B2, Bank B9) |
 | `U1` | Unseen | 2-HP raider @ 2, bolt loads @ Beat 5 | **Beat 2 or 3** | FAIL (Breach B4) | FAIL (Scrap B5) | FAIL (Scrap B7) | FAIL (Scrap B5) |
 | `U2` | Unseen | 2-HP raider @ 2, bolt @ 0 + bolt loads @ Beat 5 | **Beat 3 ONLY** | FAIL (Breach B4) | FAIL (2 Scraps) | FAIL (2 Scraps) | FAIL (Scrap B5) |
+| `U3` | Unseen | 2-HP raiders @ 1 and @ 4, bolt @ 3 | **Two taps: Beat 1, then Beat 8** (2nd tap only once the bolt is in the till; reversing at Beat 7 drags it back) | FAIL (Breaches B2, B5) | FAIL (Raider alive at B10) | FAIL (Bolt not banked by B10) | FAIL (Raider alive at B10) |
+| `U4` | Unseen | 2-HP raiders @ 1 and @ 3, bolt @ 2 | **Two taps: Beat 2, then Beat 9** (2nd tap only once the bolt is in the till; reversing at Beat 8 drags it back) | FAIL (Breaches B3, B5) | FAIL (Raider alive at B10) | FAIL (Bolt not banked by B10) | FAIL (Bolt not banked by B10) |
 
 ---
 
@@ -82,7 +85,7 @@
 
 ## 5. Gate Decision & Environment Checklist
 
-- **Keep Return Belt (build 3-dispatch Tower Defense & Strategy loop):** >= 3 of 4 testers deliberately change timing for a cargo reason on unseen arrangement (`U1`/`U2`) AND improve over watching the raider alone (`last_safe_raider`).
+- **Keep Return Belt (build 3-dispatch Tower Defense & Strategy loop):** At least 3 of 4 testers fully save U3 or U4 within two attempts and mention the bolt or the loader when asked what changed their decision.
 - **One Visual-Cue Revision:** If testers miss the loader/cargo cue, run one focused visual-cue pass and retest before switching.
 - **Switch to *I’ll Have That* Fallback:** If players still watch only the raider or memorize waves after the visual-cue revision, test the restaurant supply-route fallback.
 - **Horizon Runtime Status:** Meta Horizon Create / Studio access is unavailable locally; Horizon phone-runtime verification remains **PENDING** for whichever candidate advances.
