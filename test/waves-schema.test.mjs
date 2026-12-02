@@ -157,12 +157,13 @@ const BAD = {
   'unknown entry property': waves(shift([{ ...bolt(1), speed: 2 }])),
 };
 
-// JSON Schema cannot say "beats strictly increasing", so validateWaves alone
-// enforces it (the schema's description says so). These are the only samples
-// on which the two may disagree.
+// JSON Schema cannot say "beats strictly increasing" or "entry IDs unique in
+// a shift", so validateWaves alone enforces them (the schema's description
+// says so). These are the only samples on which the two may disagree.
 const VALIDATOR_ONLY = {
   'two entries on one beat': waves(shift([bolt(2), bolt(2)])),
   'beats out of order': waves(shift([bolt(3), bolt(2)])),
+  'two entries with one id': waves(shift([{ ...bolt(1), id: 'x' }, { ...raider(2), id: 'x' }])),
 };
 
 test('[data] waves.schema.json and validateWaves agree on every good and bad sample', () => {
@@ -175,7 +176,7 @@ test('[data] waves.schema.json and validateWaves agree on every good and bad sam
     assert.notDeepEqual(validateWaves(sample), [], `validateWaves should reject: ${name}`);
   }
   for (const [name, sample] of Object.entries(VALIDATOR_ONLY)) {
-    assert.equal(checkSchema(sample), true, `schema cannot express ordering: ${name}`);
+    assert.equal(checkSchema(sample), true, `schema cannot express this: ${name}`);
     assert.notDeepEqual(validateWaves(sample), [], `validateWaves should reject: ${name}`);
   }
 });

@@ -9,6 +9,25 @@ export const WORKSHOP_CELL = DEFAULT_CONFIG.doorCell;
 export const DEFAULT_REVERSE_BEATS = DEFAULT_CONFIG.reverseBeats;
 export const DEFAULT_REARM_BEATS = DEFAULT_CONFIG.rearmBeats;
 
+// IDs are unique within a shift by construction. Explicit IDs are kept (and
+// must not repeat); a generated ID is prefix + 1-based index, bumped to the
+// next free number if that ID is already taken.
+export function createIdAssigner(explicitIds) {
+  const taken = new Set();
+  for (const id of explicitIds) {
+    if (!id) continue;
+    if (taken.has(id)) throw new RangeError(`duplicate id "${id}"`);
+    taken.add(id);
+  }
+  return (explicitId, prefix, idx) => {
+    if (explicitId) return explicitId;
+    let n = idx + 1;
+    while (taken.has(`${prefix}${n}`)) n++;
+    taken.add(`${prefix}${n}`);
+    return `${prefix}${n}`;
+  };
+}
+
 export function createInitialState(encounter, options = {}) {
   const { mode = 'committed', stopOnBreach = false } = options;
   // Legacy per-option overrides (reverseBeats, rearmBeats, riveterDamage) still
@@ -20,8 +39,11 @@ export function createInitialState(encounter, options = {}) {
   const config = resolveConfig({ ...(options.config || {}), ...legacy });
   const { riveterDamage, reverseBeats, rearmBeats } = config;
 
+  const idFor = createIdAssigner(
+    ['raiders', 'bolts', 'loads', 'entries'].flatMap((k) => (encounter[k] || []).map((item) => item.id))
+  );
   const raiders = (encounter.raiders || []).map((r, idx) => ({
-    id: r.id || `R${idx + 1}`,
+    id: idFor(r.id, 'R', idx),
     pos: r.pos,
     prevPos: r.pos,
     hp: r.hp,
@@ -32,7 +54,7 @@ export function createInitialState(encounter, options = {}) {
   }));
 
   const bolts = (encounter.bolts || []).map((b, idx) => ({
-    id: b.id || `B${idx + 1}`,
+    id: idFor(b.id, 'B', idx),
     pos: b.pos,
     prevPos: b.pos,
     status: 'on_belt',
@@ -44,12 +66,12 @@ export function createInitialState(encounter, options = {}) {
   // and may be bolts or raiders. Both drop at the loader cell (rules 9 and 10).
   const scheduledLoads = [
     ...(encounter.loads || []).map((l, idx) => ({
-      id: l.id || `L${idx + 1}`,
+      id: idFor(l.id, 'L', idx),
       beat: l.beat,
       loaded: false,
     })),
     ...(encounter.entries || []).map((e, idx) => ({
-      id: e.id || `E${idx + 1}`,
+      id: idFor(e.id, 'E', idx),
       beat: e.beat,
       type: e.type,
       ...(e.type === 'raider' ? { hp: e.hp } : {}),
@@ -113,10 +135,12 @@ function projectDrop(state, tapFirstBeat) {
   if (state.finished) return null;
   const target = state.scheduledLoads.find((l) => !l.loaded && !l.expiredAtCap);
   if (!target) return null;
+  // Track the target by its place in the schedule, never by ID.
+  const targetIndex = state.scheduledLoads.indexOf(target);
   const copy = structuredClone({ ...state, beatLog: [], nextDrop: null, nextDropIfTapped: null });
   copy.projecting = true;
   copy.stopOnBreach = false;
-  const entry = copy.scheduledLoads.find((l) => l.id === target.id);
+  const entry = copy.scheduledLoads[targetIndex];
   let tap = tapFirstBeat;
   // Run to the cap when there is one; an uncapped (legacy) shift stops
   // PROJECTION_LIMIT beats after the entry's own beat.

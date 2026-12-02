@@ -59,11 +59,13 @@ the same beat.
 
 **R10. Raider boarding.** A scheduled raider is placed on `loaderCell` at the
 start of its beat, before movement, with the HP from the wave entry. No two
-entries in a shift share a beat (enforced by `validateWaves`). For the
-countdown, the engine exposes the next entry and how many beats remain until it
+entries in a shift share a beat, and no two share an ID (both enforced by
+`validateWaves`). Entries without an ID get `S<shift>-<index>`, skipping any ID
+already taken, so every ID in a shift is unique. For the countdown, the engine exposes the next entry and how many beats remain until it
 drops (`getNextLoadInfo`), found by running the engine itself forward; how it
-is computed and what it may show is in R12.
-[`[R10] raiders board on cell 0 at the start of their beat, before movement`, `[data] validateWaves rejects malformed waves`]
+is computed and what it may show is in R12. The projection follows the entry
+by its place in the schedule, not by its ID.
+[`[R10] raiders board on cell 0 at the start of their beat, before movement`, `[data] validateWaves rejects malformed waves`, `[data] validateWaves rejects duplicate explicit IDs in a shift`, `[R10] the countdown follows the pending entry when an explicit ID matches a generated one; IDs are unique by construction (Codex, PR #4)`]
 
 **R11. Loader hold.** If a raider is on `loaderCell` at the start of a beat, no
 entry drops that beat; it is held. Held entries drop on the first beat the cell
@@ -218,8 +220,9 @@ per run with `createRun(config, …)`.
 
 Raider HP (2 to 4) belongs to the wave format, not config: see
 `data/waves.schema.json` and `validateWaves` in `src/sim/waves.js`. The two
-accept and reject the same data; the one exception is beat order (strictly
-increasing), which JSON Schema cannot express, so only `validateWaves` checks it.
+accept and reject the same data; the exceptions are beat order (strictly
+increasing) and unique entry IDs within a shift, which JSON Schema cannot
+express, so only `validateWaves` checks them.
 [`[data] waves.schema.json and validateWaves agree on every good and bad sample` and `[data] validateWaves names the unknown root property and the non-string note`, both in `test/waves-schema.test.mjs`]
 
 ## Open questions (choices made until decided)

@@ -8,7 +8,7 @@
 // engine.js.
 
 import { resolveConfig } from './config.js';
-import { createInitialState, stepBeat as stepShiftBeat } from './engine.js';
+import { createIdAssigner, createInitialState, stepBeat as stepShiftBeat } from './engine.js';
 import { scheduleLength, validateWaves } from './waves.js';
 
 export { DEFAULT_CONFIG, resolveConfig } from './config.js';
@@ -148,7 +148,9 @@ function riveterCellsFor(run) {
 function buildShiftState(run) {
   const n = run.shiftNumber;
   const shift = run.waves.shifts[n - 1];
-  const entries = shift.entries.map((e, i) => ({ ...e, id: e.id || `S${n}-${i + 1}` }));
+  // Generated IDs ("S<shift>-<index>") skip any ID the wave already uses.
+  const idFor = createIdAssigner(shift.entries.map((e) => e.id));
+  const entries = shift.entries.map((e, i) => ({ ...e, id: idFor(e.id, `S${n}-`, i) }));
   const state = createInitialState(
     { raiders: [], bolts: [], loads: [], entries },
     {

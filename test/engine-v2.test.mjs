@@ -750,3 +750,38 @@ test('[R10] in free_toggle with the hold forced on, the countdown is still the n
   stepBeat(tapped, false);
   assert.equal(tapped.bolts[0].loadedOnBeat, 3);
 });
+
+test('[R10] the countdown follows the pending entry when an explicit ID matches a generated one; IDs are unique by construction (Codex, PR #4)', () => {
+  // Codex's reproduction: the first bolt's explicit ID is the ID the second
+  // bolt would be given ("S1-2").
+  const waves = wavesOf(shiftOf([{ beat: 1, type: 'bolt', id: 'S1-2' }, { beat: 5, type: 'bolt' }], 's1'));
+  assert.deepEqual(validateWaves(waves), []);
+  const run = api.createRun({ shiftCount: 1, shopAfterShifts: [] }, waves, 1);
+  const ids = run.shift.scheduledLoads.map((l) => l.id);
+  assert.equal(ids[0], 'S1-2');
+  assert.equal(new Set(ids).size, ids.length, `IDs must be unique: ${ids}`);
+  api.stepBeat(run, false);
+  const next = getNextLoadInfo(run.shift);
+  assert.equal(next.beat, 5);
+  assert.equal(next.beatsUntil, 4, 'the beat-5 bolt drops 4 beats from now');
+  assert.equal(next.id, ids[1]);
+  assert.equal(getNextLoadInfo(cloneSnapshot(run.shift)).beatsUntil, 4, 'the snapshot agrees');
+  // Armed: replay with a tap on beat 2 and compare with the promise.
+  const armed = getNextLoadInfo(run.shift, { armedTap: true });
+  const replay = api.createRun({ shiftCount: 1, shopAfterShifts: [] }, waves, 1);
+  api.runShift(replay, [0, 1]);
+  const dropBeat = replay.shift.bolts.find((b) => b.id === ids[1]).loadedOnBeat;
+  assert.equal(armed.id, ids[1]);
+  assert.equal(1 + armed.beatsUntil, dropBeat, 'armed countdown matches the replay');
+
+  // Generated IDs skip taken ones in the engine too (entries, loads, raiders, bolts).
+  const s = createInitialState({ raiders: [{ pos: 2, hp: 2, id: 'E2' }], entries: [...bolts(1), ...bolts(3)] });
+  const all = [...s.raiders.map((r) => r.id), ...s.scheduledLoads.map((l) => l.id)];
+  assert.equal(new Set(all).size, all.length, `IDs must be unique: ${all}`);
+});
+
+test('[data] validateWaves rejects duplicate explicit IDs in a shift', () => {
+  const dup = wavesOf(shiftOf([{ beat: 1, type: 'bolt', id: 'x' }, { beat: 2, type: 'raider', hp: 2, id: 'x' }]));
+  assert.match(validateWaves(dup).join(), /duplicate id "x"/);
+  assert.deepEqual(validateWaves(wavesOf(shiftOf([{ beat: 1, type: 'bolt', id: 'x' }]), shiftOf([{ beat: 1, type: 'bolt', id: 'x' }]))), [], 'IDs are per shift');
+});

@@ -44,6 +44,7 @@ export function validateWaves(waves) {
       return;
     }
     let lastBeat = 0;
+    const seenIds = new Set();
     shift.entries.forEach((e, i) => {
       const eat = `${at}.entries[${i}]`;
       if (!isPlainObject(e)) {
@@ -70,6 +71,9 @@ export function validateWaves(waves) {
       }
       if (e.id !== undefined && (typeof e.id !== 'string' || e.id === '')) {
         errors.push(`${eat}.id must be a non-empty string`);
+      } else if (e.id !== undefined) {
+        if (seenIds.has(e.id)) errors.push(`${eat}: duplicate id "${e.id}" in this shift`);
+        seenIds.add(e.id);
       }
     });
   });
