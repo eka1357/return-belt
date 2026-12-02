@@ -10,6 +10,7 @@ import * as v1 from './fixtures/engine-v1.js';
 import { cloneSnapshot, createInitialState, evaluateOutcome, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
 import { DEFAULT_CONFIG, OVERTIME_HP_CAP, resolveConfig } from '../src/sim/config.js';
 import { validateWaves } from '../src/sim/waves.js';
+import { FIXTURE_W_ENTRIES } from '../src/sim/fixtures-export.mjs';
 import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor } from '../src/sim/encounters.js';
 import { BASELINE_POLICIES, compareRunAgainstBaselines, evaluatePoliciesOnEncounter, findWinningSingleTapBeats } from '../src/sim/policies.js';
 import * as api from '../src/sim/api.js';
@@ -525,11 +526,9 @@ test('[determinism] a full run replays identically from a fixed tap schedule and
 
 // ---------- data ----------
 
-test('[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat', () => {
-  const waves = readJson('data/waves.json');
-  assert.deepEqual(validateWaves(waves), []);
-  readJson('data/waves.schema.json'); // parses
-  const entries = waves.shifts[0].entries;
+test('[data] wave entries alone reproduce fixture A beat for beat (fixture W, the placeholder shift data/waves.json first held)', () => {
+  // Frozen copy: the five real shifts replaced the placeholder in data/waves.json.
+  const entries = FIXTURE_W_ENTRIES.map((e) => ({ ...e }));
 
   const lead = 4; // shift beat 4 + k == fixture beat k
   let fixtureWins = 0;

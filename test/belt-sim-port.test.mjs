@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createInitialState, stepBeat } from '../src/sim/engine.js';
 import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
+import { FIXTURE_W_ENTRIES } from '../src/sim/fixtures-export.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = pathToFileURL(path.join(ROOT, 'spec/horizon/BeltSim.ts')).href;
@@ -71,9 +72,9 @@ test('[port] BeltSim.ts matches the JS engine beat by beat on fixtures A and B u
 test('[port] BeltSim.ts also matches on every other encounter and on capped wave shifts with raiders boarding and held drops', { skip }, async () => {
   const port = await import(PORT);
   for (const id of ENCOUNTER_ORDER.filter((e) => e !== 'A' && e !== 'B')) compareAllSchedules(port, id, ENCOUNTERS[id]);
-  const placeholder = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/waves.json'), 'utf8')).shifts[0];
+  // Fixture W: the placeholder shift data/waves.json first held, frozen.
   const withIds = (entries) => entries.map((e, i) => ({ ...e, id: e.id || `S1-${i + 1}` }));
-  compareAllSchedules(port, 'waves.json placeholder', { entries: withIds(placeholder.entries) }, { capBeat: 24 });
+  compareAllSchedules(port, 'fixture W', { entries: withIds(FIXTURE_W_ENTRIES) }, { capBeat: 24 });
   const mixed = withIds([
     { beat: 1, type: 'raider', hp: 2 },
     { beat: 2, type: 'bolt' },
