@@ -103,7 +103,32 @@ Then restart and press twice, once at `Beat 1` and again at `Beat 2`. The second
 
 > Add two small buttons, "Load A" and "Load B". Each one stops the timer, puts that layout back exactly as at the start, resets the beat number to 0, all counters to 0, line 2 to "Last: —" and the lever to ready, clears tap pending, and starts the timer again (first beat 1,200 ms later).
 
-**Check:** run all five cases in `fixtures.md` one after another using only these buttons. Each must end exactly as in its summary row:
+**Check:** using only these buttons, run the A and B rows of the final table below one after another. Each must end exactly as in its row.
+
+## 13. Raiders boarding, the loader hold, fixture W
+
+> Add a third layout called "fixture W" and a "Load W" button that works like the other two. In fixture W the cells start empty. A raider named S1-1 with HP 2 waits above cell 0 and boards onto cell 0 at the start of beat 1, after the direction is decided and before anything moves; line 2 shows "Last: BOARD S1-1". A bolt named S1-2 waits above cell 0 and is due to drop at the start of beat 4. New rule for every layout, the loader hold: if any raider is on cell 0 at the start of a beat, before anything moves, nothing drops or boards on that beat. The waiting item drops at the start of the first beat when cell 0 has no raider, and line 2 shows "Last: HOLD" plus the item's name on each beat it waits. At most one item drops or boards per beat.
+
+**Check (fixture W, taps on beats 2 and 3: press while the readout shows `Beat 1`, and again while it shows `Beat 2`).** Compare every row with the "Fixture W, taps on beats 2 and 3" table in `fixtures.md`. In particular:
+
+| After beat | Raider S1-1 | Bolt S1-2 | Lever | Event this beat |
+| ---: | --- | --- | --- | --- |
+| 1 | cell 1, 2 HP | waiting | ready | BOARD S1-1 |
+| 2 | cell 0, 2 HP | waiting | reversing | — |
+| 3 | cell 0, 2 HP (held at cell 0; your second press is ignored) | waiting | rearming | — |
+| 4 | cell 1, 2 HP | waiting (held: the raider was on cell 0) | rearming | HOLD S1-2 |
+| 5 | cell 2, 2 HP | cell 1 | ready | DROP S1-2 |
+| 6 | cell 3, 1 HP (hit arriving from the left) | cell 2 | ready | HIT S1-1 |
+| 9 | breached | cell 5 | ready | BREACH S1-1 |
+| 10 | gone | banked | ready | BANK S1-2 |
+
+The timer stops at `Beat 10` with `Banks 1  Scraps 0  Breaches 1`.
+
+Then run fixtures A and B again (the final table below): the hold must not change them.
+
+## Final check
+
+Run all six cases with the Load buttons. Each must end exactly as in its row, and every row of its table in `fixtures.md` must match, not only the end. Together these cases show every rule the spike includes (the "Rules covered" table in `fixtures.md`).
 
 | Case | Ends after beat | Banks | Scraps | Breaches |
 | --- | ---: | ---: | ---: | ---: |
@@ -111,9 +136,10 @@ Then restart and press twice, once at `Beat 1` and again at `Beat 2`. The second
 | A, tap on beat 2 | 9 | 1 | 0 | 0 |
 | B, tap on beat 1 | 8 | 1 | 0 | 0 |
 | B, tap on beat 2 | 3 | 0 | 1 | 0 |
+| W, taps on beats 2 and 3 | 10 | 1 | 0 | 1 |
 | A, no tap | 5 | 1 | 0 | 1 |
 
-Then compare every row of each table in `fixtures.md`, not only the end. The spike passes when all five cases match beat for beat.
+The spike passes when all six cases match beat for beat.
 
 ---
 

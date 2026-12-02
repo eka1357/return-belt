@@ -385,6 +385,20 @@ export const FIXTURE_B: BeltSetup = {
   entries: [{ id: 'B1', beat: 3, type: 'bolt' }],
 };
 
+/**
+ * Fixture W: the placeholder shift in data/waves.json. The belt starts empty;
+ * a 2-HP raider (S1-1) boards on cell 0 on beat 1 and a bolt (S1-2) is due on
+ * beat 4. With taps on beats 2 and 3 it shows the rules A and B never do: a
+ * raider held at cell 0, an ignored tap, a drop held by a waiting raider, a
+ * riveter hit from the left.
+ */
+export const FIXTURE_W: BeltSetup = {
+  entries: [
+    { id: 'S1-1', beat: 1, type: 'raider', hp: 2 },
+    { id: 'S1-2', beat: 4, type: 'bolt' },
+  ],
+};
+
 /** Play a setup to the end with taps on the given beats (1-based). */
 export function runFixture(setup: BeltSetup, tapBeats: number[], maxBeats: number = 20): BeltState {
   const belt = createBelt(setup);
@@ -394,39 +408,41 @@ export function runFixture(setup: BeltSetup, tapBeats: number[], maxBeats: numbe
   return belt;
 }
 
+/** The fixture cases of spec/horizon/fixtures.md, in its order. */
+export const FIXTURE_CASES: { name: string; setup: BeltSetup; taps: number[] }[] = [
+  { name: 'A', setup: FIXTURE_A, taps: [1] },
+  { name: 'A', setup: FIXTURE_A, taps: [2] },
+  { name: 'B', setup: FIXTURE_B, taps: [1] },
+  { name: 'B', setup: FIXTURE_B, taps: [2] },
+  { name: 'W', setup: FIXTURE_W, taps: [2, 3] },
+  { name: 'A', setup: FIXTURE_A, taps: [] },
+];
+
 /**
- * For a debug button: runs fixtures A and B with a tap on beat 1 and with a
- * tap on beat 2, then fixture A with no tap, and returns one line each.
+ * For a debug button: runs every fixture case and returns one line each.
  * Expected (spec/horizon/fixtures.md):
  *   A tap 1: beats 2, banks 0, scraps 1, breaches 0, kills 1  LOSE
  *   A tap 2: beats 9, banks 1, scraps 0, breaches 0, kills 1  WIN
  *   B tap 1: beats 8, banks 1, scraps 0, breaches 0, kills 1  WIN
  *   B tap 2: beats 3, banks 0, scraps 1, breaches 0, kills 1  LOSE
+ *   W taps 2,3: beats 10, banks 1, scraps 0, breaches 1, kills 0  LOSE
  *   A no tap: beats 5, banks 1, scraps 0, breaches 1, kills 0  LOSE
  */
 export function fixtureReport(): string {
   const lines: string[] = [];
-  const cases: [string, BeltSetup, number | null][] = [
-    ['A', FIXTURE_A, 1],
-    ['A', FIXTURE_A, 2],
-    ['B', FIXTURE_B, 1],
-    ['B', FIXTURE_B, 2],
-    ['A', FIXTURE_A, null],
-  ];
-  for (const [name, setup, tapBeat] of cases) {
-    {
-      const b = runFixture(setup, tapBeat === null ? [] : [tapBeat]);
-      const c = b.counters;
-      // Win (R14): cleared, no breach, every raider killed, every bolt banked.
-      const win =
-        b.endReason === 'cleared' &&
-        c.breaches === 0 &&
-        b.raiders.every((r) => r.status === 'killed') &&
-        b.bolts.every((x) => x.status === 'banked');
-      lines.push(
-        `${name} ${tapBeat === null ? 'no tap' : 'tap ' + tapBeat}: beats ${b.beat}, banks ${c.banks}, scraps ${c.scraps}, breaches ${c.breaches}, kills ${c.kills}  ${win ? 'WIN' : 'LOSE'}`,
-      );
-    }
+  for (const { name, setup, taps } of FIXTURE_CASES) {
+    const b = runFixture(setup, taps);
+    const c = b.counters;
+    // Win (R14): cleared, no breach, every raider killed, every bolt banked.
+    const win =
+      b.endReason === 'cleared' &&
+      c.breaches === 0 &&
+      b.raiders.every((r) => r.status === 'killed') &&
+      b.bolts.every((x) => x.status === 'banked');
+    const tapText = taps.length === 0 ? 'no tap' : (taps.length === 1 ? 'tap ' : 'taps ') + taps.join(',');
+    lines.push(
+      `${name} ${tapText}: beats ${b.beat}, banks ${c.banks}, scraps ${c.scraps}, breaches ${c.breaches}, kills ${c.kills}  ${win ? 'WIN' : 'LOSE'}`,
+    );
   }
   return lines.join('\n');
 }

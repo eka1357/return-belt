@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -94,9 +95,74 @@ test('[port] fixtureReport gives the outcomes in spec/horizon/fixtures.md', { sk
       'A tap 2: beats 9, banks 1, scraps 0, breaches 0, kills 1  WIN',
       'B tap 1: beats 8, banks 1, scraps 0, breaches 0, kills 1  WIN',
       'B tap 2: beats 3, banks 0, scraps 1, breaches 0, kills 1  LOSE',
+      'W taps 2,3: beats 10, banks 1, scraps 0, breaches 1, kills 0  LOSE',
       'A no tap: beats 5, banks 1, scraps 0, breaches 1, kills 0  LOSE',
     ].join('\n'),
   );
   const md = fs.readFileSync(path.join(ROOT, 'spec/horizon/fixtures.md'), 'utf8');
   for (const line of port.fixtureReport().split('\n')) assert.ok(md.includes(line), `fixtures.md lists: ${line}`);
+});
+
+// Each rule the spike includes, as a one-line edit to BeltSim.ts that removes
+// it. If no fixture table changes, a Studio build could get the rule wrong and
+// still pass the spike.
+const RULE_REMOVALS = [
+  ['held-at-0', 'r.pos = Math.max(0, r.pos + dir);', 'r.pos = r.pos + dir;'],
+  ['scrap', 'if (b.pos < 0) {', 'if (false) {'],
+  ['bank', '} else if (b.pos >= cfg.doorCell) {', '} else if (false) {'],
+  ['breach', "if (r.status === 'alive' && r.pos >= cfg.doorCell) {", 'if (false) {'],
+  ['hit-from-left', 'r.prevPos !== r.pos', 'r.prevPos > r.pos'],
+  ['hit-from-right', 'r.prevPos !== r.pos', 'r.prevPos < r.pos'],
+  ['tap-ignored', "if (state.phase === 'ready') {", "if (state.phase === 'ready' || tapRequested) {"],
+  ['drop-held', 'if (raiderWaiting) {', 'if (false) {'],
+  ['bolt-drop', 'if (entry.beat > beat) break;', 'if (entry.beat >= beat) break;'],
+  ['raider-boards', "if (entry.type === 'raider') {\n      const hp", 'if (false) {\n      const hp'],
+];
+
+/** Every fixture case played to the end: all beat records and the end state. */
+function playAllCases(port) {
+  return port.FIXTURE_CASES.map(({ name, setup, taps }) => {
+    const belt = port.createBelt(setup);
+    const records = [];
+    while (!belt.finished && belt.beat < 30) records.push(port.stepBeat(belt, taps.includes(belt.beat + 1)));
+    return { name, taps, table: JSON.stringify({ records, counters: belt.counters, beat: belt.beat, endReason: belt.endReason }) };
+  });
+}
+
+test('[port] every rule the spike includes changes at least one fixture table when it is removed from BeltSim.ts', { skip }, async (t) => {
+  const { FIXTURE_CASES, SPIKE_RULES, fixtureW } = await import('../src/sim/fixtures-export.mjs');
+  const port = await import(PORT);
+  // The port's fixture cases are the ones fixtures.md is generated from.
+  assert.deepEqual(
+    port.FIXTURE_CASES.map((c) => [c.name, c.taps]),
+    FIXTURE_CASES.map((c) => [c.fixture, c.taps]),
+  );
+  assert.deepEqual(port.FIXTURE_W.entries, fixtureW().entries.map(({ id, beat, type, hp }) => ({ id, beat, type, ...(hp ? { hp } : {}) })));
+  // Every rule in fixtures.md's "Rules covered" table is removed below.
+  assert.deepEqual(RULE_REMOVALS.map(([id]) => id).sort(), SPIKE_RULES.map(([id]) => id).sort());
+
+  const source = fs.readFileSync(fileURLToPath(PORT), 'utf8');
+  const baseline = playAllCases(port);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-rule-removal-'));
+  const caughtBy = {};
+  try {
+    for (const [rule, from, to] of RULE_REMOVALS) {
+      assert.equal(source.split(from).length, 2, `${rule}: "${from}" must occur exactly once in BeltSim.ts`);
+      const file = path.join(dir, `without-${rule}.ts`);
+      fs.writeFileSync(file, source.replace(from, to));
+      const mutant = await import(pathToFileURL(file).href);
+      const played = playAllCases(mutant);
+      caughtBy[rule] = played
+        .filter((p, i) => p.table !== baseline[i].table)
+        .map((p) => `${p.name} ${p.taps.join(',') || 'no tap'}`);
+      assert.ok(caughtBy[rule].length > 0, `removing ${rule} changes no fixture table`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  for (const [rule, cases] of Object.entries(caughtBy)) t.diagnostic(`without ${rule}: ${cases.join('; ')} change`);
+  // The rules only fixture W shows are caught by W.
+  for (const rule of ['held-at-0', 'hit-from-left', 'tap-ignored', 'drop-held', 'raider-boards']) {
+    assert.ok(caughtBy[rule].includes('W 2,3'), `${rule}: ${caughtBy[rule]}`);
+  }
 });

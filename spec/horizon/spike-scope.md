@@ -1,7 +1,8 @@
 # Stage 2 spike: scope
 
 Goal: a bare belt in Horizon Studio that reproduces fixtures A and B exactly on
-a phone. "Exactly" means every beat of `spec/horizon/fixtures.md` matches: belt
+a phone, plus fixture W (the placeholder shift in `data/waves.json`), which is
+there to exercise the rules A and B never touch. "Exactly" means every beat of `spec/horizon/fixtures.md` matches: belt
 direction, lever state, every item's cell, and the events and counters. Nothing
 else is in the spike. The rules are `spec/rules.md`; this file only picks the
 part of them the spike needs.
@@ -29,18 +30,23 @@ part of them the spike needs.
    pushed back stop at cell 0.
 7. **Bolts.** A bolt that reaches cell 6 is banked. A bolt pushed below cell 0 is
    scrapped.
-8. **Loader drops.** A scheduled bolt appears on cell 0 at the start of its beat,
-   before anything moves. If that beat runs backward, it is scrapped on the same
-   beat. (Fixture B drops its bolt on beat 3.) No countdown display is needed.
+8. **Loader drops and boarding.** A scheduled bolt appears on cell 0 at the
+   start of its beat, before anything moves. If that beat runs backward, it is
+   scrapped on the same beat. (Fixture B drops its bolt on beat 3.) A scheduled
+   raider boards on cell 0 the same way, with its HP (fixture W: 2 HP on beat
+   1). **Loader hold:** while a raider is on cell 0 at the start of a beat,
+   nothing drops or boards that beat; the entry waits and drops on the first
+   beat the cell is free (fixture W: the bolt due on beat 4 drops on beat 5).
+   No countdown display is needed.
 9. **Counters on screen: banks, scraps, breaches.**
 10. **Debug readout, small text:** the beat number (0 before the first beat) and
     the last event (for example `HIT R1 on cell 3, 0 HP left, destroyed`,
     `BANK B1`, `SCRAP B1`, `BREACH R1`, `DROP B1 on cell 0`). The wording can be
     shorter, but the event type, item and cell must be readable.
-11. **Fixture choice:** a way to load fixture A or fixture B and restart it
-    (two buttons, or one that toggles). A restart puts everything back to beat 0.
+11. **Fixture choice:** a way to load fixture A, B or W and restart it (three
+    buttons). A restart puts everything back to beat 0.
 12. **Path A only: a Debug button** that shows the text of `fixtureReport()` from
-    `BeltSim.ts` (five lines, listed at the end of each case in `fixtures.md`).
+    `BeltSim.ts` (six lines, listed at the end of each case in `fixtures.md`).
 
 Order inside one beat, which the spike must keep: direction (take or ignore the
 press), drops, movement, riveter hits, breaches, scrap and bank, end check.
@@ -55,9 +61,9 @@ belt and every scheduled drop has happened. Stop the timer there.
 - Shop and defenders (second riveter, chute net, door plate).
 - Hearts, run over, retries beyond the fixture restart, score carry-over.
 - Menus, title, hints, tutorial text, shift-end screens, stars and par.
-- Waves from `data/waves.json`, raider boarding, the loader hold and the cap.
-  The port (`BeltSim.ts`) already handles them and is tested on them, but the
-  spike never uses them.
+- Waves from `data/waves.json` beyond the placeholder shift (fixture W), and
+  the shift cap. The port (`BeltSim.ts`) already handles the cap and is tested
+  on it, but the spike never reaches it.
 - The drop countdown (R10).
 - Haptics, accessibility settings, safe-area layout rules from `spec/design.md`.
 
@@ -71,10 +77,13 @@ Play each case on the phone and compare every beat with `fixtures.md`:
 | A, tap on beat 2 | Load A, press Reverse while the readout shows beat 1 | after beat 9: banks 1, scraps 0, breaches 0 |
 | B, tap on beat 1 | Load B, press Reverse before the first beat plays | after beat 8: banks 1, scraps 0, breaches 0 |
 | B, tap on beat 2 | Load B, press Reverse while the readout shows beat 1 | after beat 3: banks 0, scraps 1, breaches 0 |
+| W, taps on beats 2 and 3 | Load W, press while the readout shows beat 1, and again while it shows beat 2 (the second press must be ignored) | after beat 10: banks 1, scraps 0, breaches 1 |
 | A, no tap | Load A, never press | after beat 5: banks 1, scraps 0, breaches 1 |
 
 A spike that shows the right end counters but a different cell on any beat
-fails. Write each run in `qa/horizon-log.md`.
+fails. Between them the six cases show every rule above at least once (the
+"Rules covered" table in `fixtures.md`), and removing any one of those rules
+from the port changes at least one case (`test/belt-sim-port.test.mjs`). Write each run in `qa/horizon-log.md`.
 
 ## Two ways to build it
 
