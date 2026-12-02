@@ -1,19 +1,21 @@
 import { pathToFileURL } from 'node:url';
-import { initialize, advance, stateKey } from './legacy-sim.mjs';
-import { beatLimitFor } from '../src/sim/encounters.js';
+import {
+  buyDefender, createRun, DEFAULT_CONFIG, evaluateShift, runShift, startNextShift, stepBeat,
+} from '../src/sim/api.js';
+import { createInitialState } from '../src/sim/engine.js';
+import { beatLimitFor, ENCOUNTERS } from '../src/sim/encounters.js';
 import { BASELINE_POLICIES } from '../src/sim/policies.js';
 
-export const cells = [1, 2, 4, 5];
+export const cells = DEFAULT_CONFIG.secondRiveterCells;
 export const bots = {
   forward: BASELINE_POLICIES.forward_only.fn,
   ready: BASELINE_POLICIES.always_rearm.fn,
   'fixed beat 1': BASELINE_POLICIES.fixed_beat_1.fn,
   'fixed beat 2': BASELINE_POLICIES.fixed_beat_2.fn,
-  'after riveter': (s, _, cell) => s.raiders.some(r => r.status === 'alive' &&
-    r.pos === r.prevPos + 1 && (r.prevPos === 3 || r.prevPos === cell)),
+  'after riveter': s => s.raiders.some(r => r.status === 'alive' &&
+    r.pos === r.prevPos + 1 && s.config.riveterCells.includes(r.prevPos)),
   'last safe': BASELINE_POLICIES.last_safe_raider.fn,
 };
-
 for (const period of [3, 4, 5, 6]) {
   for (let start = 1; start <= period; start++) {
     const name = start === 1 ? `every ${period}` : `every ${period} from ${start}`;
@@ -25,46 +27,105 @@ export function compare(a, b) {
   return a.breaches - b.breaches || b.banks - a.banks || a.taps - b.taps;
 }
 
-function result(s, net) {
-  return {
-    breaches: s.counters.breaches + s.raiders.filter(r => r.status === 'alive').length,
-    banks: s.counters.banks + (net && s.counters.scraps > 0 ? 1 : 0),
-    taps: s.counters.acceptedTaps, schedule: s.acceptedTapBeats,
-  };
-}
-
-function settings(wave, options) {
-  const maxBeats = options.maxBeats ?? beatLimitFor(wave);
-  if (!Number.isSafeInteger(maxBeats) || maxBeats < 1) throw Error('Expected a positive beat cap');
-  if (options.cell != null && !cells.includes(options.cell)) throw Error('Invalid second riveter cell');
-  return { ...options, maxBeats };
-}
-
-export function runBot(wave, policy, options = {}) {
-  const { maxBeats, net, cell } = settings(wave, options);
-  let s = initialize(wave);
-  while (!s.finished && s.beat < maxBeats) {
-    s = advance(s, s.phase === 'ready' && policy(s, s.beat + 1, cell), cell);
+// An empty setup shift opens the real shop. Only prices are overridden so any
+// hypothetical loadout is affordable. All effects and settlement belong to the API.
+function initialize(wave, { cell, net, plate, maxBeats } = {}) {
+  const encounter = !Array.isArray(wave.entries);
+  const target = encounter ? { id: wave.id ?? 'encounter', entries: [] } : wave;
+  const equipped = cell != null || net || plate;
+  const shifts = equipped ? [{ id: 'setup', entries: [] }, target] : [target];
+  const run = createRun({ shiftCount: shifts.length, costs: { secondRiveter: 0, chuteNet: 0, doorPlate: 0 } },
+    { version: 1, shifts }, 0);
+  if (equipped) {
+    runShift(run, []);
+    for (const [name, wanted] of [['secondRiveter', cell != null], ['chuteNet', net], ['doorPlate', plate]]) {
+      if (!wanted) continue;
+      const purchase = buyDefender(run, name, { cell });
+      if (!purchase.ok) throw Error(`Cannot buy ${name}: ${purchase.reason}`);
+    }
+    startNextShift(run);
   }
-  return result(s, net);
+  const capBeat = maxBeats ?? (encounter ? beatLimitFor(wave) : run.shift.capBeat);
+  if (!Number.isSafeInteger(capBeat) || capBeat < 1) throw Error('Expected a positive beat cap');
+  // The public wave format has no pre-positioned items. Use the harness's own
+  // initializer for those fixtures, retaining the API's equipment and run metadata.
+  if (encounter || capBeat !== run.shift.capBeat) {
+    Object.assign(run.shift, createInitialState(wave, { config: run.shift.config, capBeat }));
+  }
+  return run;
+}
+
+function result(run) {
+  const s = evaluateShift(run);
+  return { breaches: s.breaches, banks: s.banks + s.chuteNetBanks, taps: s.acceptedTaps,
+    schedule: s.acceptedTapBeats, stranded: run.shift.bolts.filter(b => b.status === 'stranded').length };
+}
+
+function play(run, policy) {
+  runShift(run, (s, beat) => s.phase === 'ready' && policy(s, beat, run.defenders.secondRiveterCell));
+  return result(run);
+}
+
+export function runBot(wave, policy, options) {
+  return play(initialize(wave, options), policy);
+}
+
+// Only the run and its current shift can change. Drop past frame logs before
+// branching; neither legality, score nor our policies depend on them.
+function branch(run, tap) {
+  const s = run.shift;
+  const copy = { ...run, history: [...run.history], shift: {
+    ...s, raiders: s.raiders.map(r => ({ ...r })), bolts: s.bolts.map(b => ({ ...b })),
+    scheduledLoads: s.scheduledLoads.map(l => ({ ...l })), counters: { ...s.counters },
+    beatLog: [], acceptedTapBeats: [...s.acceptedTapBeats], rejectedTapBeats: [],
+  } };
+  stepBeat(copy, tap);
+  return copy;
+}
+
+// One map per beat and loadout. Hearts, counters, lever, all live items and the
+// remaining ordered schedule determine the future. Once a scrap exists, its
+// exact count is telemetry: D4 only distinguishes zero from at least one.
+// With the same future, more banks dominate, then fewer accepted taps.
+function stateKey({ hearts, shift: s }) {
+  return JSON.stringify([hearts, s.phase, s.phaseBeatsLeft, s.direction,
+    s.raiders.filter(r => r.status === 'alive').map(r => [r.pos, r.hp]),
+    s.bolts.filter(b => b.status === 'on_belt').map(b => b.pos),
+    s.scheduledLoads.findIndex(l => !l.loaded), s.counters.scraps > 0, s.counters.breaches]);
 }
 
 export function solve(wave, options = {}) {
-  const { maxBeats, net, cell } = settings(wave, options);
-  let frontier = [initialize(wave)];
-  let best;
+  return solveRun(initialize(wave, options));
+}
+
+function solveRun(initial) {
+  const totalBolts = initial.shift.bolts.length + initial.shift.scheduledLoads.filter(l => l.type !== 'raider').length;
+  let best = play(structuredClone(initial), bots.forward);
+  for (const policy of [bots['after riveter'], bots['last safe']]) {
+    const candidate = play(structuredClone(initial), policy);
+    if (compare(candidate, best) < 0) best = candidate;
+  }
+  let frontier = [initial];
   while (frontier.length) {
     const next = new Map();
     for (const parent of frontier) {
-      for (const tap of parent.phase === 'ready' ? [false, true] : [false]) {
-        const s = advance(parent, tap, cell);
-        if (s.finished || s.beat === maxBeats) {
-          const score = result(s, net);
-          if (!best || compare(score, best) < 0) best = score;
+      const { counters } = parent.shift;
+      // Even banking every bolt with no more taps cannot beat this bound.
+      if (compare({ breaches: counters.breaches, banks: totalBolts, taps: counters.acceptedTaps }, best) > 0) continue;
+      for (const tap of parent.shift.phase === 'ready' ? [false, true] : [false]) {
+        const run = branch(parent, tap);
+        if (run.phase === 'over') {
+          const score = result(run);
+          const order = compare(score, best);
+          // Keep a binding-cap witness if any tied optimal path strands cargo.
+          if (order < 0 || (order === 0 && score.stranded > best.stranded)) best = score;
         } else {
-          const key = stateKey(s);
-          const prior = next.get(key);
-          if (!prior || s.counters.acceptedTaps < prior.counters.acceptedTaps) next.set(key, s);
+          const key = stateKey(run);
+          const prior = next.get(key)?.shift.counters;
+          const now = run.shift.counters;
+          if (!prior || now.banks > prior.banks || (now.banks === prior.banks && now.acceptedTaps < prior.acceptedTaps)) {
+            next.set(key, run);
+          }
         }
       }
     }
@@ -83,31 +144,31 @@ export function shiftFlags(shift, par, rows) {
   return flags;
 }
 
-// Each purchase is compared to the unequipped shift. A door plate adds a heart,
-// which is outside the per-shift ranking; its per-shift tuple equals baseline.
+export function analyze(wave, options = {}) {
+  const initial = initialize(wave, options);
+  const par = solveRun(initial);
+  const rows = Object.fromEntries(Object.entries(bots).map(([name, fn]) => [name, play(structuredClone(initial), fn)]));
+  return { cap: initial.shift.capBeat, par, rows, flags: shiftFlags(options.shiftNumber ?? wave.shift, par, rows) };
+}
+
+// Compare matched purchases, including interactions. Each group holds the five
+// riveter alternatives at one fixed chute-net setting.
 export function equipmentFlags(shifts) {
   if (!shifts.length) return [];
   const flags = [];
-  for (const name of ['net', 'riveter', 'plate']) {
-    if (shifts.every(s => compare(s[name], s.par) === 0)) flags.push(`${name}: no effect`);
-  }
-  const common = cells.filter(cell => shifts.every(s => !compare(s.byCell[cell], s.riveter)));
+  const unchanged = (a, b) => compare(a, b) === 0;
+  const groups = shifts.flat();
+  const sameWithPlate = (a, b) => unchanged(a.par, b.par) && unchanged(a.plate, b.plate);
+  if (shifts.every(([off, on]) => off.every((r, i) => sameWithPlate(r, on[i])))) flags.push('net: no effect');
+  if (groups.every(group => group.every(r => sameWithPlate(r, group[0])))) flags.push('riveter: no effect');
+  if (groups.every(group => group.every(r => unchanged(r.par, r.plate)))) flags.push('plate: no effect');
+  const common = cells.filter((_, i) => groups.every(group =>
+    group.slice(1).every(r => compare(group[i + 1].par, r.par) <= 0 && compare(group[i + 1].plate, r.plate) <= 0)));
   if (common.length) flags.push(`riveter cell choice: no effect (common best: ${common.join(', ')})`);
   return flags;
 }
 
-export function analyze(wave, options = {}) {
-  const par = solve(wave, options);
-  const rows = Object.fromEntries(Object.entries(bots).map(([name, fn]) =>
-    [name, runBot(wave, fn, options)]));
-  const byCell = Object.fromEntries(cells.map(cell => [cell, solve(wave, { ...options, cell })]));
-  return { par, rows, flags: shiftFlags(wave.shift, par, rows), byCell,
-    riveter: Object.values(byCell).sort(compare)[0], plate: par,
-    net: solve(wave, { ...options, net: true }) };
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { ENCOUNTERS } = await import('../src/sim/encounters.js');
   const [id, cap] = process.argv.slice(2);
   if (!Object.hasOwn(ENCOUNTERS, id)) {
     console.error('Usage: node tools/solver.mjs <' + Object.keys(ENCOUNTERS).join('|') + '> [beat-cap]');
