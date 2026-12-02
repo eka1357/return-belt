@@ -207,6 +207,30 @@ It also returns `banked` and the bolts each star needs (`twoStarBolts`,
 null) only the first star can be earned and both thresholds are null.
 [`[S1] stars: 1 for no breach, 2 for at least par - 2 bolts, 3 for at least par; chute-net saves count as banked`, `[S1] stars from a played shift: evaluateStars reads runShift summaries, chute net included`, `[data] parBolts is optional per shift: an integer from 0 to the shift's bolt entries`]
 
+## The five shifts
+
+`data/waves.json` holds the five shifts of a run, written from the escalation
+draft in `spec/design.md`. Scrappers (2 HP) from shift 1, Plated (3 HP) from
+shift 3, one Brute (4 HP) in shift 5. No two entries share a beat. Each shift's
+`parBolts` is the solver's par (`node tools/report.mjs`), and every par has no
+breach. Bolt decisions come from drop timing: bolts fall due at the loader
+when the obvious reverse would scrap them.
+- Shift 1 teaches: tapping right after a raider passes the riveter reaches par.
+- Shifts 2 to 5: par needs at least one tap and no baseline bot reaches it.
+- Par through shift 4 is 21 bolts, enough for the second riveter, the chute
+  net and one door plate (19). 60% of it (12) buys at least one of them.
+- The chute net changes par (fewer taps) on shifts 3 to 5. The second riveter
+  changes par on every shift, and its cell matters: cells 1 and 2 are best on
+  shifts 3 and 4, cells 4 and 5 on shift 5, so no cell is best everywhere.
+- The door plate never changes par: it only adds a heart, and no par breaches.
+
+`data/waves-b.json` holds a second variant of each shift (`shift-1b` …): the
+same raiders and bolt count on different beats, with the same par and the same
+results with the chute net and with the second riveter on each cell. Which
+variant a run plays is not decided yet; the run API plays whichever wave set it
+is given.
+[`[data] data/waves.json holds the five shifts: valid, accepted by createRun, threats as in the design brief`, `[data] data/waves.json: parBolts is the solver's par; par has no breach; no bot reaches par on shifts 2 to 5, where par needs a tap; "after riveter" reaches par on shift 1`, `[data] data/waves.json: par buys all three defenders by the shop after shift 4, and 60% of par buys one`, `[data] the second riveter and the chute net each change par on some shift, and no riveter cell is best on every shift`, `[data] each shift in data/waves-b.json is a second variant of the same shift in data/waves.json: same raiders and bolts, different beats, the same par with no defender, with the chute net and with the second riveter on each cell`]
+
 ## Overtime (P1, not built)
 
 After shift 5, the same five shifts replay with every raider at
@@ -222,9 +246,10 @@ The eight harness encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) start with i
 already on the belt and have no cap. On them the engine gives exactly the same
 beat logs and outcomes as the prototype engine (frozen in
 `test/fixtures/engine-v1.js`) for every 10-beat tap schedule, in both modes,
-with and without `stopOnBreach`. `data/waves.json` holds a placeholder shift
-that reproduces fixture A beat for beat using only wave entries.
-[`[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule`, `[regression] single-tap winners and baseline bot results match the frozen engine on all eight encounters`, `[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat`]
+with and without `stopOnBreach`. Fixture W (the placeholder shift
+`data/waves.json` first held, now frozen) reproduces fixture A beat for beat
+using only wave entries.
+[`[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule`, `[regression] single-tap winners and baseline bot results match the frozen engine on all eight encounters`, `[data] wave entries alone reproduce fixture A beat for beat (fixture W, the placeholder shift data/waves.json first held)`]
 
 Telemetry judges the player against the baseline bots under the harness's own
 rules: the encounter's limit as the engine cap (`capBeat`) and `stopOnBreach`.
