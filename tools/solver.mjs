@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { initialize, advance, stateKey } from './legacy-sim.mjs';
+import { beatLimitFor } from '../src/sim/encounters.js';
 import { BASELINE_POLICIES } from '../src/sim/policies.js';
 
 export const cells = [1, 2, 4, 5];
@@ -33,7 +34,7 @@ function result(s, net) {
 }
 
 function settings(wave, options) {
-  const maxBeats = options.maxBeats ?? wave.maxBeats ?? 10;
+  const maxBeats = options.maxBeats ?? beatLimitFor(wave);
   if (!Number.isSafeInteger(maxBeats) || maxBeats < 1) throw Error('Expected a positive beat cap');
   if (options.cell != null && !cells.includes(options.cell)) throw Error('Invalid second riveter cell');
   return { ...options, maxBeats };

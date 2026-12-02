@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
+import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor } from '../src/sim/encounters.js';
 import { analyze, compare, equipmentFlags } from './solver.mjs';
 
 const sections = ['# Return Belt solver report',
@@ -9,8 +9,8 @@ const summary = ['| Encounter | Beat limit | Breaches | Banked | Accepted taps |
   '|---|---:|---:|---:|---:|---|---:|'];
 for (const id of ENCOUNTER_ORDER) {
   const wave = ENCOUNTERS[id];
-  const maxBeats = wave.maxBeats ?? 20;
-  const analysis = analyze(wave, { maxBeats });
+  const maxBeats = beatLimitFor(wave);
+  const analysis = analyze(wave);
   results.push(analysis);
   const { par, rows, flags } = analysis;
   const atPar = Object.values(rows).filter(score => compare(score, par) === 0).length;
