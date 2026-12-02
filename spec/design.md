@@ -20,7 +20,11 @@ Rules
 Order inside a beat: direction, drops, movement, riveter hits, breaches, scrap and bank, end check.
 
 Threats: Scrapper 2 HP (shift 1 on), Plated 3 HP (shift 3 on), Brute 4 HP (shift 5).
-Defenders, each bought once, shop after shifts 1 to 4: second riveter on cell 1, 2, 4 or 5 (8 bolts); chute net, which banks the first scrapped bolt of each shift at shift end (5 bolts); door plate, +1 heart up to 5 (6 bolts). If the riveter's cell never changes par, fix it on cell 4.
+Defenders, shop after shifts 1 to 4: second riveter on cell 1, 2, 4 or 5 (8 bolts, once); chute net, which banks the first scrapped bolt of each shift at shift end (5 bolts, once); door plate, +1 heart up to 5 (6 bolts, then 9 for a second). If the riveter's cell never changes par, fix it on cell 4.
+Par and stars: par is the solver's best result for a shift with no defenders, and every shift's par has no breach. 1 star: no breach. 2 stars: no breach and at least par minus 2 bolts. 3 stars: no breach and at least par. Chute-net saves count as banked.
+Overtime (P1): after shift 5, the same five shifts with every raider at +1 HP (up to 5) and a 900 ms beat. The solver sets Overtime par separately.
+Music: one loop at 100 BPM in P0, or workshop ambience if Studio can't make music.
+Screens: no text under 12 px at 390 wide; ember text only at 19 px bold or larger; a warning mark on any bolt the armed reverse will scrap; each star's requirement shown at shift end; nothing readable in the top 59 px and nothing tappable in the bottom 34 px. art/README.md has the rest.
 Escalation draft: S1 about 30 beats, 2 Scrappers far apart, 3 bolts clear of any pulse. S2 about 40, 3 Scrappers, 5 bolts with some placed so an early pulse scraps one. S3 about 45, 2 Scrappers and 2 Plated, 6 bolts. S4 about 50, 4 to 5 mixed with two arriving close together, 7 bolts. S5 about 55, 5 to 6 mixed including 1 Brute, 8 bolts.
 Solver bar: on shifts 2 to 5, no simple bot reaches par (forward only, tap whenever ready, fixed rhythms every 3 to 6 beats, tap right after a raider passes the riveter, tap at the last safe moment).
 

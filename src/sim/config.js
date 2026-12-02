@@ -1,6 +1,9 @@
 // Every tunable number in Return Belt, with today's prototype values as defaults.
 // spec/rules.md has the same table; keep them in sync.
 
+// Overtime raises raider HP at run time, but never above this.
+export const OVERTIME_HP_CAP = 5;
+
 export const DEFAULT_CONFIG = Object.freeze({
   cellCount: 7,
   loaderCell: 0,
@@ -17,7 +20,14 @@ export const DEFAULT_CONFIG = Object.freeze({
   capExtraBeats: 20,
   shopAfterShifts: Object.freeze([1, 2, 3, 4]),
   secondRiveterCells: Object.freeze([1, 2, 4, 5]),
-  costs: Object.freeze({ secondRiveter: 8, chuteNet: 5, doorPlate: 6 }),
+  // The door plate can be bought twice: the first costs doorPlate, the second
+  // secondDoorPlate.
+  costs: Object.freeze({ secondRiveter: 8, chuteNet: 5, doorPlate: 6, secondDoorPlate: 9 }),
+  // Overtime (P1, not built yet): after shift 5 the same shifts replay with
+  // every raider at +overtimeHpBonus HP (never above OVERTIME_HP_CAP) and a
+  // beat of overtimeBeatMs. Wave data keeps raiders at 2 to 4 HP.
+  overtimeHpBonus: 1,
+  overtimeBeatMs: 900,
 });
 
 function isNonNegInt(v) {
@@ -45,6 +55,7 @@ export function resolveConfig(overrides = {}) {
   for (const key of [
     'cellCount', 'loaderCell', 'doorCell', 'reverseBeats', 'rearmBeats', 'riveterDamage',
     'beatMs', 'testBeatMs', 'startingHearts', 'maxHearts', 'shiftCount', 'capExtraBeats',
+    'overtimeHpBonus', 'overtimeBeatMs',
   ]) {
     if (!isNonNegInt(cfg[key])) errors.push(`${key} must be a non-negative integer`);
   }

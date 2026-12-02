@@ -114,6 +114,8 @@ const GOOD = {
   'an empty shift': waves(shift([])),
   'an empty note': waves(shift([bolt(1)], { note: '' })),
   'several shifts': waves(shift([bolt(1)]), { id: 's2', entries: [raider(2)] }),
+  'parBolts 0': waves(shift([bolt(1)], { parBolts: 0 })),
+  'parBolts equal to the bolt entries': waves(shift([bolt(1), raider(2), bolt(3)], { parBolts: 2 })),
 };
 
 const BAD = {
@@ -155,15 +157,21 @@ const BAD = {
   'entry id empty': waves(shift([{ ...bolt(1), id: '' }])),
   'entry id a number': waves(shift([{ ...bolt(1), id: 7 }])),
   'unknown entry property': waves(shift([{ ...bolt(1), speed: 2 }])),
+  'parBolts -1': waves(shift([bolt(1)], { parBolts: -1 })),
+  'parBolts 1.5': waves(shift([bolt(1), bolt(2)], { parBolts: 1.5 })),
+  'parBolts "1"': waves(shift([bolt(1)], { parBolts: '1' })),
+  'parBolts null': waves(shift([bolt(1)], { parBolts: null })),
 };
 
-// JSON Schema cannot say "beats strictly increasing" or "entry IDs unique in
-// a shift", so validateWaves alone enforces them (the schema's description
+// JSON Schema cannot say "beats strictly increasing", "entry IDs unique in a
+// shift" or "parBolts at most the shift's bolt entries", so validateWaves alone
+// enforces them (the schema's description
 // says so). These are the only samples on which the two may disagree.
 const VALIDATOR_ONLY = {
   'two entries on one beat': waves(shift([bolt(2), bolt(2)])),
   'beats out of order': waves(shift([bolt(3), bolt(2)])),
   'two entries with one id': waves(shift([{ ...bolt(1), id: 'x' }, { ...raider(2), id: 'x' }])),
+  'parBolts above the bolt entries': waves(shift([bolt(1), raider(2)], { parBolts: 2 })),
 };
 
 test('[data] waves.schema.json and validateWaves agree on every good and bad sample', () => {
