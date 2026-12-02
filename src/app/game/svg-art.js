@@ -1,0 +1,463 @@
+// Reusable SVG art helpers implementing art/README.md tokens and silhouettes.
+// Palette: Slate #1A2130, Panel #253044, Brass #E0A33A, Teal #2BB3A3, Ember #E5553B, Bone #F3EBDD.
+
+export const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export const PALETTE = Object.freeze({
+  slate: '#1A2130',
+  slateDeep: '#141A26',
+  slateWell: '#111622',
+  ink: '#0E131D',
+  panel: '#253044',
+  panelHi: '#364662',
+  panelMid: '#32405A',
+  panelBorder: '#4D5D78',
+  brass: '#E0A33A',
+  brassHi: '#F5C969',
+  brassLo: '#A97018',
+  brassLip: '#8C590F',
+  teal: '#2BB3A3',
+  tealHi: '#5DE0D0',
+  tealLo: '#187A6F',
+  tealLip: '#125951',
+  ember: '#E5553B',
+  emberHi: '#FF826A',
+  emberLo: '#A12D1A',
+  emberPit: '#2B1519',
+  bone: '#F3EBDD',
+  boneMuted: '#B4BECE',
+  boneDim: '#8C99AF',
+});
+
+export function svgEl(tag, attrs = {}, parent = null) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v !== undefined && v !== null) {
+      node.setAttribute(k, String(v));
+    }
+  }
+  if (parent) parent.appendChild(node);
+  return node;
+}
+
+export function heartSvgMarkup(full, size = 24, cracked = false) {
+  const fill = full ? PALETTE.ember : PALETTE.slate;
+  const stroke = full ? PALETTE.ink : PALETTE.panelBorder;
+  const sw = full ? 2.6 : 2.4;
+  const extra = full
+    ? `<path d="M -7,-7 C -7,-9 -5,-10 -3,-9.5" fill="none" stroke="#FF9B88" stroke-width="2.2" stroke-linecap="round" />`
+    : `<path d="M -1,-9 L 2,-3 L -3,2 L 1,8" fill="none" stroke="${PALETTE.ember}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />`;
+  return `<svg class="heart-icon${cracked ? ' heart-crack-pop' : ''}" viewBox="-15 -16 30 30" width="${size}" height="${size}" aria-hidden="true">
+    <path d="M 0,10 C -1,9 -12,2 -12,-5 C -12,-10 -8,-13 -4,-13 C -1.5,-13 0,-11 0,-10 C 0,-11 1.5,-13 4,-13 C 8,-13 12,-10 12,-5 C 12,2 1,9 0,10 Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" />
+    ${extra}
+  </svg>`;
+}
+
+export function boltIconMarkup(size = 26, { muted = false } = {}) {
+  const op = muted ? ' opacity="0.55"' : '';
+  return `<svg class="bolt-icon" viewBox="-15 -16 30 32" width="${size}" height="${size}" aria-hidden="true">
+    <polygon points="0,-13 11.5,-6.5 11.5,6.5 0,13 -11.5,6.5 -11.5,-6.5" fill="${PALETTE.teal}"${op} stroke="${PALETTE.ink}" stroke-width="2.6" stroke-linejoin="round" />
+    <polygon points="0,-10 8.5,-5 8.5,0 0,-3 -8.5,0 -8.5,-5" fill="${PALETTE.tealHi}" opacity="${muted ? '0.25' : '0.55'}" />
+    <polygon points="0,-5 4.3,-2.5 4.3,2.5 0,5 -4.3,2.5 -4.3,-2.5" fill="${PALETTE.slate}" stroke="${PALETTE.ink}" stroke-width="1.5" />
+  </svg>`;
+}
+
+export function starSvgMarkup(earned, size = 68) {
+  if (earned) {
+    return `<svg class="star-svg star-earned" viewBox="-38 -38 76 76" width="${size}" height="${size}" aria-hidden="true">
+      <polygon points="0,-32 9.5,-11 32,-8.5 15,6.5 20,28 0,17 -20,28 -15,6.5 -32,-8.5 -9.5,-11" fill="${PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="3.8" stroke-linejoin="round" />
+      <polygon points="0,-22 5.5,-8.5 20,-6.5 0,-1 -20,-6.5 -5.5,-8.5" fill="${PALETTE.brassHi}" opacity="0.7" />
+    </svg>`;
+  }
+  return `<svg class="star-svg star-empty" viewBox="-38 -38 76 76" width="${size}" height="${size}" aria-hidden="true">
+    <polygon points="0,-32 9.5,-11 32,-8.5 15,6.5 20,28 0,17 -20,28 -15,6.5 -32,-8.5 -9.5,-11" fill="${PALETTE.slate}" stroke="${PALETTE.panelBorder}" stroke-width="3.4" stroke-linejoin="round" />
+    <polygon points="0,-21 6,-7.5 21,-5.5 10,4.2 13,18.5 0,11 -13,18.5 -10,4.2 -21,-5.5 -6,-7.5" fill="none" stroke="${PALETTE.panelHi}" stroke-width="2" stroke-dasharray="4 3" />
+  </svg>`;
+}
+
+export function miniStarSvgMarkup(earned, size = 14) {
+  if (earned) {
+    return `<svg class="mini-star is-earned" viewBox="-20 -20 40 40" width="${size}" height="${size}" aria-hidden="true">
+      <polygon points="0,-16 4.8,-5.5 16,-4.2 7.5,3.2 10,14 0,8.5 -10,14 -7.5,3.2 -16,-4.2 -4.8,-5.5" fill="${PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="2.6" stroke-linejoin="round" />
+    </svg>`;
+  }
+  return `<svg class="mini-star is-empty" viewBox="-20 -20 40 40" width="${size}" height="${size}" aria-hidden="true">
+    <polygon points="0,-16 4.8,-5.5 16,-4.2 7.5,3.2 10,14 0,8.5 -10,14 -7.5,3.2 -16,-4.2 -4.8,-5.5" fill="${PALETTE.slateDeep}" stroke="${PALETTE.panelBorder}" stroke-width="2.8" stroke-linejoin="round" />
+  </svg>`;
+}
+
+/**
+ * Draw a chunky Teal Hexagon Cargo Bolt into parent SVG group (centered at 0,0).
+ */
+export function appendBoltArt(parent, { radius = 19, showDanger = false, showShadow = true } = {}) {
+  const s = radius / 19;
+  const g = svgEl('g', s === 1 ? {} : { transform: `scale(${s.toFixed(3)})` }, parent);
+
+  if (showShadow) {
+    svgEl('ellipse', { cx: 0, cy: 18, rx: 18, ry: 5, fill: PALETTE.ink, opacity: 0.65 }, g);
+  }
+  if (showDanger) {
+    svgEl(
+      'polygon',
+      {
+        points: '0,-24 21,-12 21,12 0,24 -21,12 -21,-12',
+        fill: 'none',
+        stroke: PALETTE.ember,
+        'stroke-width': 2.5,
+        'stroke-dasharray': '5 3',
+        opacity: 0.95,
+      },
+      g
+    );
+  }
+  svgEl(
+    'polygon',
+    {
+      points: '0,-19 17,-9.5 17,9.5 0,19 -17,9.5 -17,-9.5',
+      fill: PALETTE.teal,
+      stroke: PALETTE.ink,
+      'stroke-width': 3.5,
+      'stroke-linejoin': 'round',
+    },
+    g
+  );
+  svgEl(
+    'polygon',
+    {
+      points: '0,-15.5 13.5,-7.5 13.5,-1 0,-5.5 -13.5,-1 -13.5,-7.5',
+      fill: PALETTE.tealHi,
+      opacity: 0.65,
+    },
+    g
+  );
+  svgEl(
+    'polygon',
+    {
+      points: '-13.5,5 0,15.5 13.5,5 13.5,8.5 0,16.5 -13.5,8.5',
+      fill: PALETTE.tealLo,
+    },
+    g
+  );
+  svgEl(
+    'polygon',
+    {
+      points: '0,-7.5 6.5,-3.8 6.5,3.8 0,7.5 -6.5,3.8 -6.5,-3.8',
+      fill: PALETTE.slate,
+      stroke: PALETTE.ink,
+      'stroke-width': 2,
+    },
+    g
+  );
+  svgEl('circle', { cx: 0, cy: 0, r: 2.2, fill: PALETTE.brass }, g);
+
+  if (showDanger) {
+    const badge = svgEl('g', { transform: 'translate(0, -35)', 'data-warning-mark': 'true' }, g);
+    svgEl(
+      'polygon',
+      {
+        points: '0,-10 10,0 0,10 -10,0',
+        fill: PALETTE.ember,
+        stroke: PALETTE.ink,
+        'stroke-width': 2.5,
+        'stroke-linejoin': 'round',
+      },
+      badge
+    );
+    const txt = svgEl(
+      'text',
+      {
+        x: 0,
+        y: 4,
+        'text-anchor': 'middle',
+        fill: PALETTE.bone,
+        'font-size': 12,
+        'font-weight': 900,
+      },
+      badge
+    );
+    txt.textContent = '!';
+  }
+
+  return g;
+}
+
+/**
+ * Draw a Squat Red-Orange Crawler Raider into parent SVG group (centered at 0,0).
+ * Supports Scrapper (2 HP), Plated (3 HP), and Brute (4 HP) silhouette escalation.
+ * HP pip bar strictly <= 40 px wide so it fits cleanly inside one 41.1 px belt cell.
+ */
+export function appendRaiderArt(
+  parent,
+  { hp = 2, maxHp = 2, scale = 1, showPips = true, showShadow = true, hitFlash = false } = {}
+) {
+  const g = svgEl('g', scale === 1 ? {} : { transform: `scale(${scale.toFixed(3)})` }, parent);
+  const clampedMax = Math.max(1, Math.min(5, maxHp));
+  const clampedHp = Math.max(0, Math.min(clampedMax, hp));
+  const isPlated = clampedMax === 3;
+  const isBrute = clampedMax >= 4;
+
+  if (showShadow) {
+    svgEl('ellipse', { cx: 0, cy: 24, rx: 24, ry: 6, fill: PALETTE.ink, opacity: 0.7 }, g);
+  }
+
+  // Armored Treads
+  svgEl(
+    'rect',
+    {
+      x: -22,
+      y: 13,
+      width: 44,
+      height: 11,
+      rx: 5.5,
+      fill: PALETTE.slate,
+      stroke: PALETTE.ink,
+      'stroke-width': 3,
+    },
+    g
+  );
+  svgEl('circle', { cx: -14, cy: 18.5, r: 2.8, fill: PALETTE.boneMuted }, g);
+  svgEl('circle', { cx: 0, cy: 18.5, r: 2.8, fill: PALETTE.boneMuted }, g);
+  svgEl('circle', { cx: 14, cy: 18.5, r: 2.8, fill: PALETTE.boneMuted }, g);
+
+  // Forward Ramming Spikes (pointing right toward Workshop Door)
+  svgEl(
+    'polygon',
+    {
+      points: '21,-4 31,3 21,10',
+      fill: PALETTE.brass,
+      stroke: PALETTE.ink,
+      'stroke-width': 3,
+      'stroke-linejoin': 'round',
+    },
+    g
+  );
+  svgEl(
+    'polygon',
+    {
+      points: '21,-13 28,-8 21,-3',
+      fill: PALETTE.bone,
+      stroke: PALETTE.ink,
+      'stroke-width': 2.5,
+      'stroke-linejoin': 'round',
+    },
+    g
+  );
+
+  // Brute twin top horns (4-HP variant)
+  if (isBrute) {
+    svgEl(
+      'polygon',
+      {
+        points: '-14,-19 -19,-31 -6,-23',
+        fill: PALETTE.brass,
+        stroke: PALETTE.ink,
+        'stroke-width': 2.6,
+        'stroke-linejoin': 'round',
+      },
+      g
+    );
+    svgEl(
+      'polygon',
+      {
+        points: '14,-19 19,-31 6,-23',
+        fill: PALETTE.brass,
+        stroke: PALETTE.ink,
+        'stroke-width': 2.6,
+        'stroke-linejoin': 'round',
+      },
+      g
+    );
+  }
+
+  // Squat Red-Orange Armored Chassis
+  const domeTop = isBrute ? -26 : -23;
+  svgEl(
+    'path',
+    {
+      d: `M -22,14 L -22,-8 C -22,${domeTop + 5} -14,${domeTop} 0,${domeTop} C 14,${domeTop} 22,${domeTop + 5} 22,-8 L 22,14 Z`,
+      fill: hitFlash ? PALETTE.bone : PALETTE.ember,
+      stroke: PALETTE.ink,
+      'stroke-width': 3.5,
+      'stroke-linejoin': 'round',
+    },
+    g
+  );
+
+  if (!hitFlash) {
+    // Top specular armor band
+    svgEl(
+      'path',
+      {
+        d: `M -16,-11 C -15,${domeTop + 7} -9,${domeTop + 4} 0,${domeTop + 4} C 9,${domeTop + 4} 15,${domeTop + 7} 16,-11 L 16,-7 L -16,-7 Z`,
+        fill: PALETTE.emberHi,
+        opacity: 0.55,
+      },
+      g
+    );
+    // Bottom dark armor lip
+    svgEl('rect', { x: -19, y: 6, width: 38, height: 6, rx: 2, fill: PALETTE.emberLo }, g);
+  }
+
+  // Plated (3-HP) & Brute (4-HP) shoulder armor
+  if (isPlated || isBrute) {
+    svgEl(
+      'rect',
+      {
+        x: -24,
+        y: -7,
+        width: 9,
+        height: 16,
+        rx: 3.5,
+        fill: PALETTE.panel,
+        stroke: PALETTE.ink,
+        'stroke-width': 2.4,
+      },
+      g
+    );
+    svgEl('circle', { cx: -19.5, cy: -2, r: 1.5, fill: PALETTE.brass }, g);
+    svgEl('circle', { cx: -19.5, cy: 4, r: 1.5, fill: PALETTE.brass }, g);
+  }
+
+  // Angry Visor Slit & Glowing Eye
+  svgEl(
+    'rect',
+    {
+      x: -8,
+      y: -9,
+      width: 24,
+      height: 11,
+      rx: 4,
+      fill: PALETTE.slate,
+      stroke: PALETTE.ink,
+      'stroke-width': 2.4,
+    },
+    g
+  );
+  svgEl('rect', { x: 4, y: -6, width: 9, height: 5, rx: 2, fill: PALETTE.bone }, g);
+  svgEl('rect', { x: -4, y: -5.5, width: 5, height: 4, rx: 1.5, fill: PALETTE.brass }, g);
+
+  if (!isPlated && !isBrute) {
+    svgEl('circle', { cx: -15, cy: 1, r: 2.2, fill: PALETTE.ink }, g);
+  }
+
+  // HP Pips mounted above chassis (strictly <= 40px wide so adjacent cell 3 press never overlaps)
+  if (showPips) {
+    const pipY = isBrute ? -40 : -34;
+    const barW = 40;
+    const pipGroup = svgEl('g', { transform: `translate(0, ${pipY})` }, g);
+    svgEl(
+      'rect',
+      {
+        x: -barW / 2,
+        y: -8,
+        width: barW,
+        height: 16,
+        rx: 6.5,
+        fill: PALETTE.slateDeep,
+        stroke: PALETTE.ink,
+        'stroke-width': 2.6,
+      },
+      pipGroup
+    );
+    const innerW = barW - 8;
+    const gap = clampedMax >= 4 ? 2 : 3;
+    const pipW = (innerW - gap * (clampedMax - 1)) / clampedMax;
+    const startX = -innerW / 2;
+    for (let i = 0; i < clampedMax; i++) {
+      const px = startX + i * (pipW + gap);
+      const alive = i < clampedHp;
+      if (alive) {
+        svgEl(
+          'rect',
+          {
+            x: px,
+            y: -4,
+            width: pipW,
+            height: 8,
+            rx: 2,
+            fill: PALETTE.bone,
+            stroke: PALETTE.ink,
+            'stroke-width': 1.6,
+          },
+          pipGroup
+        );
+        svgEl(
+          'rect',
+          {
+            x: px + 1.2,
+            y: -2.6,
+            width: Math.max(2, pipW - 2.4),
+            height: 2.6,
+            rx: 1,
+            fill: PALETTE.brass,
+          },
+          pipGroup
+        );
+      } else {
+        svgEl(
+          'rect',
+          {
+            x: px,
+            y: -4,
+            width: pipW,
+            height: 8,
+            rx: 2,
+            fill: PALETTE.slate,
+            stroke: PALETTE.ember,
+            'stroke-width': 1.4,
+          },
+          pipGroup
+        );
+      }
+    }
+  }
+
+  return g;
+}
+
+export function shopIconMarkup(kind, { muted = false } = {}) {
+  const op = muted ? ' opacity="0.72"' : '';
+  if (kind === 'secondRiveter') {
+    return `<svg viewBox="-40 -40 80 80" width="68" height="68" aria-hidden="true"${op}>
+      <rect x="-18" y="-30" width="36" height="22" rx="6" fill="${PALETTE.panelMid}" stroke="${PALETTE.ink}" stroke-width="2.6" />
+      <rect x="-14" y="-26" width="28" height="8" rx="3" fill="${PALETTE.brass}" />
+      <rect x="-5" y="-8" width="10" height="22" fill="#9BA8BC" stroke="${PALETTE.ink}" stroke-width="2.4" />
+      <rect x="-18" y="12" width="36" height="12" rx="4" fill="${PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="2.6" />
+    </svg>`;
+  }
+  if (kind === 'chuteNet') {
+    return `<svg viewBox="-40 -40 80 80" width="68" height="68" aria-hidden="true"${op}>
+      <path d="M -26,-2 L 26,-2 L 18,26 L -18,26 Z" fill="${PALETTE.tealLo}" opacity="0.35" stroke="${PALETTE.teal}" stroke-width="3" stroke-linejoin="round" />
+      <line x1="-12" y1="-2" x2="-8" y2="26" stroke="${PALETTE.teal}" stroke-width="2" />
+      <line x1="0" y1="-2" x2="0" y2="26" stroke="${PALETTE.teal}" stroke-width="2" />
+      <line x1="12" y1="-2" x2="8" y2="26" stroke="${PALETTE.teal}" stroke-width="2" />
+      <line x1="-22" y1="12" x2="22" y2="12" stroke="${PALETTE.teal}" stroke-width="2" />
+      <g transform="translate(0, -10)">
+        <polygon points="0,-13 11.5,-6.5 11.5,6.5 0,13 -11.5,6.5 -11.5,-6.5" fill="${PALETTE.teal}" stroke="${PALETTE.ink}" stroke-width="2.8" />
+        <polygon points="0,-5 4.3,-2.5 4.3,2.5 0,5 -4.3,2.5 -4.3,-2.5" fill="${PALETTE.slate}" />
+      </g>
+    </svg>`;
+  }
+  return `<svg viewBox="-40 -40 80 80" width="68" height="68" aria-hidden="true"${op}>
+    <path d="M 0,-28 L 24,-18 L 22,6 C 20,18 10,25 0,29 C -10,25 -20,18 -22,6 L -24,-18 Z" fill="${muted ? '#B8832E' : PALETTE.brass}" stroke="${PALETTE.ink}" stroke-width="3" stroke-linejoin="round" />
+    <path d="M 0,-23 L 18,-15 L 16,5 C 14,14 7,19 0,23 C -7,19 -14,14 -16,5 L -18,-15 Z" fill="${PALETTE.panel}" stroke="${PALETTE.ink}" stroke-width="2" />
+    <path d="M 0,10 C -1,9 -10,3 -10,-3 C -10,-7 -7,-10 -3.5,-10 C -1.5,-10 0,-8.5 0,-7.5 C 0,-8.5 1.5,-10 3.5,-10 C 7,-10 10,-7 10,-3 C 10,3 1,9 0,10 Z" fill="${PALETTE.ember}" stroke="${PALETTE.ink}" stroke-width="2.2" />
+  </svg>`;
+}
+
+export function badgeCornerMarkup(type) {
+  if (type === 'check') {
+    return `<svg class="card-corner-badge" viewBox="-16 -16 32 32" width="28" height="28" aria-hidden="true">
+      <circle cx="0" cy="0" r="14" fill="${PALETTE.teal}" stroke="${PALETTE.ink}" stroke-width="2.6" />
+      <path d="M -5,0 L -1,4 L 6,-4" fill="none" stroke="${PALETTE.ink}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>`;
+  }
+  if (type === 'lock') {
+    return `<svg class="card-corner-badge" viewBox="-16 -16 32 32" width="28" height="28" aria-hidden="true">
+      <circle cx="0" cy="0" r="14" fill="${PALETTE.ember}" stroke="${PALETTE.ink}" stroke-width="2.6" />
+      <path d="M -4,-2 L -4,-6 C -4,-9 4,-9 4,-6 L 4,-2" fill="none" stroke="${PALETTE.bone}" stroke-width="2.4" stroke-linecap="round" />
+      <rect x="-6" y="-2" width="12" height="9" rx="2.5" fill="${PALETTE.bone}" />
+    </svg>`;
+  }
+  return '';
+}

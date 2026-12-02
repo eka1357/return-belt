@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Return Belt</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231A2130'/%3E%3Cpolygon points='16,4 26,10 26,22 16,28 6,22 6,10' fill='%232BB3A3' stroke='%230E131D' stroke-width='2.5'/%3E%3Cpolygon points='16,11 20,13.5 20,18.5 16,21 12,18.5 12,13.5' fill='%231A2130'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%23E0A33A'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./game.css" />
+  </head>
+  <body>
+    <main class="phone-shell" id="phoneShell" data-screen="title">
+      <!-- =================================================================
+           SCREEN 1: TITLE (matches art/frames/04-title.png)
+           Top 59px & bottom 34px are pure background only.
+           ================================================================= -->
+      <section class="screen screen-title" id="screenTitle" aria-label="Return Belt title screen">
+        <div class="title-bg" aria-hidden="true"></div>
+        <div class="title-safe">
+          <div class="title-top-row">
+            <button
+              type="button"
+              class="sound-toggle-btn"
+              id="titleSoundBtn"
+              aria-pressed="true"
+              aria-label="Toggle sound"
+            >
+              <span class="sound-toggle-icon" id="titleSoundIcon" aria-hidden="true"></span>
+              <span class="sound-toggle-text" id="titleSoundText">SOUND ON</span>
+            </button>
+          </div>
+
+          <svg
+            class="title-hero-svg"
+            id="titleHeroSvg"
+            viewBox="0 0 390 436"
+            role="img"
+            aria-label="Return Belt workshop emblem and conveyor diorama"
+          >
+            <defs>
+              <pattern id="t-hazard" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="16" height="16" fill="#1A2130" />
+                <rect width="8" height="16" fill="#E0A33A" />
+              </pattern>
+              <clipPath id="t-belt-clip">
+                <rect x="-6" y="203" width="402" height="42" rx="8" />
+              </clipPath>
+            </defs>
+
+            <!-- Hero Logo Lockup -->
+            <g transform="translate(195, 82)">
+              <rect x="-156" y="-62" width="312" height="148" rx="22" fill="#0E131D" transform="translate(0, 8)" />
+              <rect x="-156" y="-62" width="312" height="148" rx="22" fill="#253044" stroke="#0E131D" stroke-width="4" />
+              <rect x="-148" y="-54" width="296" height="132" rx="16" fill="none" stroke="#E0A33A" stroke-width="2.5" opacity="0.55" />
+              <circle cx="-138" cy="-44" r="4" fill="#E0A33A" stroke="#0E131D" stroke-width="2" />
+              <circle cx="138" cy="-44" r="4" fill="#E0A33A" stroke="#0E131D" stroke-width="2" />
+              <circle cx="-138" cy="68" r="4" fill="#E0A33A" stroke="#0E131D" stroke-width="2" />
+              <circle cx="138" cy="68" r="4" fill="#E0A33A" stroke="#0E131D" stroke-width="2" />
+
+              <!-- Double-Reverse Brass Badge Crown -->
+              <rect x="-54" y="-82" width="108" height="36" rx="11" fill="#E0A33A" stroke="#0E131D" stroke-width="3.5" />
+              <path
+                d="M -12,-72 L -24,-64 L -12,-56 M 6,-72 L -6,-64 L 6,-56 M 24,-72 L 12,-64 L 24,-56"
+                fill="none"
+                stroke="#0E131D"
+                stroke-width="4.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+
+              <text x="0" y="10" text-anchor="middle" fill="#0E131D" font-size="52" font-weight="900" letter-spacing="3" transform="translate(0, 4)">RETURN</text>
+              <text x="0" y="10" text-anchor="middle" fill="#F3EBDD" font-size="52" font-weight="900" letter-spacing="3" stroke="#0E131D" stroke-width="3" paint-order="stroke">RETURN</text>
+
+              <text x="0" y="64" text-anchor="middle" fill="#0E131D" font-size="54" font-weight="900" letter-spacing="8" transform="translate(0, 4)">BELT</text>
+              <text x="0" y="64" text-anchor="middle" fill="#E0A33A" font-size="54" font-weight="900" letter-spacing="8" stroke="#0E131D" stroke-width="3" paint-order="stroke">BELT</text>
+            </g>
+
+            <!-- Hero Workshop Diorama -->
+            <g transform="translate(0, 176)">
+              <rect x="0" y="218" width="390" height="42" fill="#131926" />
+              <line x1="0" y1="218" x2="390" y2="218" stroke="#0E131D" stroke-width="3.5" />
+
+              <!-- Riveter Press Hero Centerpiece -->
+              <g transform="translate(133, 6)">
+                <rect x="44" y="66" width="12" height="62" fill="#32405A" stroke="#0E131D" stroke-width="3" />
+                <rect x="68" y="66" width="12" height="62" fill="#32405A" stroke="#0E131D" stroke-width="3" />
+                <rect x="52" y="64" width="20" height="70" fill="#9BA8BC" stroke="#0E131D" stroke-width="3" />
+                <rect x="8" y="0" width="108" height="70" rx="15" fill="#253044" stroke="#0E131D" stroke-width="3.8" />
+                <rect x="16" y="10" width="92" height="24" rx="7" fill="#E0A33A" stroke="#0E131D" stroke-width="2.8" />
+                <rect x="20" y="13" width="84" height="6" rx="3" fill="#F5C969" opacity="0.7" />
+                <rect x="20" y="42" width="84" height="18" rx="6" fill="#1A2130" stroke="#0E131D" stroke-width="2.4" />
+                <circle cx="36" cy="51" r="4.5" fill="#E0A33A" />
+                <rect x="48" y="47" width="44" height="8" rx="4" fill="#2BB3A3" />
+                <rect x="18" y="122" width="88" height="30" rx="9" fill="#E0A33A" stroke="#0E131D" stroke-width="3.8" />
+                <rect x="24" y="127" width="76" height="8" rx="4" fill="#F5C969" opacity="0.75" />
+                <rect x="44" y="152" width="36" height="10" rx="3" fill="#F3EBDD" stroke="#0E131D" stroke-width="3" />
+              </g>
+
+              <!-- Conveyor Belt -->
+              <rect x="-12" y="196" width="414" height="58" rx="14" fill="#253044" stroke="#0E131D" stroke-width="4" />
+              <rect x="-6" y="203" width="402" height="42" rx="8" fill="#141A26" stroke="#0E131D" stroke-width="2.8" />
+              <rect x="-4" y="204" width="112" height="40" fill="url(#t-hazard)" opacity="0.92" />
+              <line x1="108" y1="203" x2="108" y2="245" stroke="#0E131D" stroke-width="3.5" />
+
+              <!-- Animated Reversing Chevrons -->
+              <g clip-path="url(#t-belt-clip)">
+                <g id="titleChevrons" stroke="#E0A33A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+                  <path d="M 48,215 L 36,224 L 48,233" stroke="#F3EBDD" />
+                  <path d="M 100,215 L 88,224 L 100,233" stroke="#F3EBDD" />
+                  <path d="M 152,215 L 140,224 L 152,233" />
+                  <path d="M 204,215 L 192,224 L 204,233" />
+                  <path d="M 256,215 L 244,224 L 256,233" />
+                  <path d="M 308,215 L 296,224 L 308,233" />
+                  <path d="M 360,215 L 348,224 L 360,233" />
+                  <path d="M 412,215 L 400,224 L 412,233" />
+                </g>
+              </g>
+
+              <!-- Belt Rollers -->
+              <g fill="#32405A" stroke="#0E131D" stroke-width="2.6">
+                <circle cx="34" cy="254" r="7" />
+                <circle cx="96" cy="254" r="7" />
+                <circle cx="158" cy="254" r="7" />
+                <circle cx="220" cy="254" r="7" fill="#E0A33A" />
+                <circle cx="282" cy="254" r="7" />
+                <circle cx="344" cy="254" r="7" fill="#2BB3A3" />
+              </g>
+
+              <!-- Hero Teal Bolt -->
+              <g transform="translate(86, 182)">
+                <ellipse cx="0" cy="21" rx="22" ry="6" fill="#0E131D" opacity="0.65" />
+                <polygon points="0,-24 21,-12 21,12 0,24 -21,12 -21,-12" fill="#2BB3A3" stroke="#0E131D" stroke-width="3.8" stroke-linejoin="round" />
+                <polygon points="0,-19 16.5,-9.5 16.5,-2 0,-7 -16.5,-2 -16.5,-9.5" fill="#5DE0D0" opacity="0.7" />
+                <polygon points="0,-9 7.8,-4.5 7.8,4.5 0,9 -7.8,4.5 -7.8,-4.5" fill="#1A2130" stroke="#0E131D" stroke-width="2.2" />
+                <circle cx="0" cy="0" r="2.8" fill="#E0A33A" />
+              </g>
+
+              <!-- Hero Squat Raider -->
+              <g transform="translate(278, 174)">
+                <ellipse cx="0" cy="28" rx="30" ry="7" fill="#0E131D" opacity="0.7" />
+                <rect x="-28" y="15" width="56" height="14" rx="7" fill="#1A2130" stroke="#0E131D" stroke-width="3.5" />
+                <circle cx="-18" cy="22" r="3.4" fill="#B4BECE" />
+                <circle cx="0" cy="22" r="3.4" fill="#B4BECE" />
+                <circle cx="18" cy="22" r="3.4" fill="#B4BECE" />
+                <polygon points="27,-4 40,4 27,12" fill="#E0A33A" stroke="#0E131D" stroke-width="3.2" stroke-linejoin="round" />
+                <path d="M -28,16 L -28,-10 C -28,-22 -18,-29 0,-29 C 18,-29 28,-22 28,-10 L 28,16 Z" fill="#E5553B" stroke="#0E131D" stroke-width="4" stroke-linejoin="round" />
+                <path d="M -21,-14 C -19,-21 -12,-24 0,-24 C 12,-24 19,-21 21,-14 L 21,-9 L -21,-9 Z" fill="#FF826A" opacity="0.55" />
+                <rect x="-10" y="-11" width="30" height="14" rx="5" fill="#1A2130" stroke="#0E131D" stroke-width="2.8" />
+                <rect x="6" y="-7.5" width="11" height="6.5" rx="2.5" fill="#F3EBDD" />
+                <rect x="-4" y="-6.5" width="6" height="4.8" rx="2" fill="#E0A33A" />
+                <g transform="translate(0, -43)">
+                  <rect x="-26" y="-9" width="52" height="18" rx="7" fill="#141A26" stroke="#0E131D" stroke-width="2.8" />
+                  <rect x="-20" y="-4.5" width="17" height="9" rx="3" fill="#F3EBDD" stroke="#0E131D" stroke-width="2" />
+                  <rect x="3" y="-4.5" width="17" height="9" rx="3" fill="#F3EBDD" stroke="#0E131D" stroke-width="2" />
+                </g>
+              </g>
+
+              <!-- Sparks (cleanly clear of press head) -->
+              <polygon points="134,166 139,157 144,166 139,175" fill="#F5C969" />
+              <polygon points="246,112 250,105 254,112 250,119" fill="#5DE0D0" />
+            </g>
+          </svg>
+
+          <!-- Tagline (exact copy, 22px weight 900) -->
+          <div class="title-tagline">
+            <p class="tag-bone">Reverse the belt.</p>
+            <p class="tag-ember">Hit the raiders.</p>
+            <p class="tag-teal">Save the bolts.</p>
+          </div>
+
+          <!-- Hero Play CTA + Compact Shift Record -->
+          <div class="title-cta-wrap">
+            <button type="button" class="btn-brass-hero" id="playBtn">
+              <span class="play-tri" aria-hidden="true">▶</span>
+              <span>PLAY</span>
+            </button>
+
+            <section class="title-record-card" id="titleRecordCard" aria-label="Workshop shift record">
+              <div class="record-header">
+                <div class="record-total" id="titleRecordStarsWrap">
+                  <span id="titleRecordStarIcon" aria-hidden="true"></span>
+                  <span class="record-stars-val" id="titleRecordStars">0</span>
+                  <span class="record-stars-max">/ 30</span>
+                </div>
+                <div class="record-best">
+                  <span class="record-best-label">BEST</span>
+                  <span id="titleRecordBoltIcon" aria-hidden="true"></span>
+                  <span class="record-best-val" id="titleRecordBest">0</span>
+                </div>
+              </div>
+              <div class="record-rows">
+                <div class="record-row" aria-label="Day shifts record">
+                  <span class="record-row-label is-day">DAY</span>
+                  <div class="record-shifts" id="titleDayShifts"></div>
+                </div>
+                <div class="record-row" aria-label="Night shifts record">
+                  <span class="record-row-label is-night">NIGHT</span>
+                  <div class="record-shifts" id="titleNightShifts"></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           SCREEN 2: GAMEPLAY (matches art/frames/01-gameplay.png)
+           ================================================================= -->
+      <section class="screen screen-gameplay hidden" id="screenGameplay" aria-label="Return Belt gameplay">
+        <!-- Top Bar (0..59 safe background only; 3 pills at y=63..111) -->
+        <header class="top-bar" id="gameTopBar">
+          <div class="hud-pill hearts-pill" id="gameHeartsPill" aria-label="Hearts remaining"></div>
+
+          <div class="hud-pill shift-pill" id="gameShiftPill" aria-label="Shift progress">
+            <div class="shift-pill-label" id="shiftPillLabel">SHIFT 1 / 5</div>
+            <div class="shift-progress-track" id="shiftProgressTrack" aria-label="Shift drop progress">
+              <div class="shift-progress-fill" id="shiftProgressFill"></div>
+            </div>
+            <div class="shift-countdown hidden" id="shiftCountdown">18 LEFT</div>
+          </div>
+
+          <div class="hud-pill wallet-pill" id="gameWalletPill" aria-label="Bolts in wallet">
+            <span class="wallet-icon" id="gameWalletIcon"></span>
+            <span class="wallet-num" id="gameWalletNum">0</span>
+          </div>
+        </header>
+
+        <!-- Belt Stage (366x426 SVG matching 01-gameplay.png) -->
+        <div class="stage-container">
+          <svg
+            id="gameStageSvg"
+            class="stage-svg"
+            viewBox="0 0 366 426"
+            role="img"
+            aria-label="Seven-cell conveyor workshop"
+          ></svg>
+        </div>
+
+        <!-- Lever Strip (78px tall, 4 segments synced to currently animating beat) -->
+        <section class="lever-strip" aria-label="Reverse lever status">
+          <div class="lever-top">
+            <span class="state-badge state-ready" id="leverStateBadge">READY</span>
+            <div class="beat-meter">
+              <span class="beat-meter-label">NEXT BEAT</span>
+              <div class="beat-meter-track">
+                <div class="beat-meter-fill" id="nextBeatFill"></div>
+              </div>
+            </div>
+          </div>
+          <div class="cycle-row" id="leverSegments">
+            <div class="cycle-seg" data-seg="rev1">◀ BACK</div>
+            <div class="cycle-seg" data-seg="rev2">◀ BACK</div>
+            <div class="cycle-seg" data-seg="rearm1">REARM ▶</div>
+            <div class="cycle-seg" data-seg="rearm2">REARM ▶</div>
+          </div>
+        </section>
+
+        <!-- Reverse Lever Well & Chunky 3D Button (ends above bottom 34px safe strip) -->
+        <section class="lever-well-wrap">
+          <div class="lever-well">
+            <button type="button" class="reverse-lever is-ready" id="reverseLeverBtn" aria-label="Reverse belt">
+              <span class="lever-notch left" aria-hidden="true"></span>
+              <span class="lever-notch right" aria-hidden="true"></span>
+              <span class="lever-face-row">
+                <span class="lever-chevrons" id="leverChevrons" aria-hidden="true">◀◀</span>
+                <span class="lever-main" id="leverMainText">REVERSE</span>
+              </span>
+              <span class="lever-sub-pill" id="leverSubText">2 BACK · 2 REARM</span>
+            </button>
+          </div>
+        </section>
+      </section>
+
+      <!-- =================================================================
+           SCREEN 3: SHIFT END MODAL OVERLAY (matches art/frames/03-shift-end.png)
+           ================================================================= -->
+      <section class="overlay hidden" id="overlayShiftEnd" role="dialog" aria-modal="true" aria-label="Shift summary">
+        <div class="modal-card">
+          <span class="rivet tl" aria-hidden="true"></span>
+          <span class="rivet tr" aria-hidden="true"></span>
+          <span class="rivet bl" aria-hidden="true"></span>
+          <span class="rivet br" aria-hidden="true"></span>
+
+          <div class="modal-banner" id="shiftEndBanner">SHIFT 1 COMPLETE</div>
+
+          <div class="stars-grid" id="shiftEndStars"></div>
+          <div class="stars-summary-row">
+            <div class="stars-summary" id="shiftEndStarsSummary">2 OF 3 STARS</div>
+            <span class="new-best-pill hidden" id="shiftEndNewBest">NEW BEST</span>
+          </div>
+
+          <div class="stat-box">
+            <div class="stat-head">
+              <span class="stat-kicker">BOLTS BANKED</span>
+              <span class="par-pill" id="shiftEndParPill">PAR 7</span>
+            </div>
+            <div class="stat-cargo-row">
+              <div class="stat-cargo-left">
+                <span id="shiftEndBoltIcon"></span>
+                <span class="cargo-big" id="shiftEndBanked">6</span>
+                <span class="cargo-total" id="shiftEndTotal">/ 8</span>
+              </div>
+              <span class="par-note" id="shiftEndParNote">1 short of Par</span>
+            </div>
+            <div class="notch-bar" id="shiftEndNotchBar"></div>
+          </div>
+
+          <div class="stat-box hearts-box">
+            <div class="hearts-box-left">
+              <span class="stat-kicker">HEARTS LEFT</span>
+              <span class="hearts-big" id="shiftEndHeartsText">2 / 3</span>
+            </div>
+            <div class="hearts-box-icons" id="shiftEndHeartsIcons"></div>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn-brass-cta" id="shiftEndContinueBtn">CONTINUE ▶</button>
+            <button type="button" class="btn-slate-secondary" id="shiftEndRetryBtn">↻ RETRY SHIFT</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           SCREEN 4: SHOP (matches art/frames/02-shop.png)
+           ================================================================= -->
+      <section class="screen screen-shop hidden" id="screenShop" aria-label="Workshop upgrade shop">
+        <header class="top-bar">
+          <div class="hud-pill hearts-pill shop-hearts" id="shopHeartsPill"></div>
+
+          <div class="hud-pill shop-title-pill">
+            <span class="shop-kicker">WORKSHOP</span>
+            <span class="shop-sub" id="shopAfterLabel">AFTER SHIFT 1</span>
+          </div>
+
+          <div class="hud-pill shop-wallet-pill" aria-label="Bolts to spend">
+            <span class="wallet-icon" id="shopWalletIcon"></span>
+            <span class="wallet-num" id="shopWalletNum">0</span>
+          </div>
+        </header>
+
+        <!-- Interactive Belt Preview (with glowing legal riveter placement slots) -->
+        <div class="shop-preview-wrap" id="shopPreviewWrap">
+          <svg
+            id="shopBeltSvg"
+            class="shop-belt-svg"
+            viewBox="0 0 366 204"
+            role="img"
+            aria-label="Workshop belt preview for defender placement"
+          ></svg>
+        </div>
+
+        <!-- 3 Upgrade Cards -->
+        <div class="shop-cards" id="shopCards"></div>
+
+        <!-- Bottom CTA -->
+        <div class="shop-footer">
+          <button type="button" class="btn-brass-cta" id="shopStartShiftBtn">START SHIFT 2 ▶</button>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           SCREEN 5: RUN END (Victory / Out of Hearts — Retry shift + New run)
+           ================================================================= -->
+      <section class="screen screen-run-end hidden" id="screenRunEnd" aria-label="Run complete summary">
+        <div class="title-bg" aria-hidden="true"></div>
+        <div class="run-end-safe">
+          <div class="modal-card run-end-card">
+            <span class="rivet tl" aria-hidden="true"></span>
+            <span class="rivet tr" aria-hidden="true"></span>
+            <span class="rivet bl" aria-hidden="true"></span>
+            <span class="rivet br" aria-hidden="true"></span>
+
+            <div class="modal-banner" id="runEndBanner">RUN COMPLETE</div>
+            <h1 class="run-end-headline" id="runEndHeadline">WORKSHOP SAVED</h1>
+
+            <div class="stat-box run-score-box">
+              <div class="run-scores-pair">
+                <div class="run-score-col">
+                  <span class="stat-kicker">RUN SCORE</span>
+                  <div class="run-score-row">
+                    <span id="runEndBoltIcon"></span>
+                    <span class="run-score-big" id="runEndScore">0</span>
+                  </div>
+                </div>
+                <div class="run-score-divider" aria-hidden="true"></div>
+                <div class="run-score-col">
+                  <div class="run-best-head">
+                    <span class="stat-kicker">BEST</span>
+                    <span class="new-best-pill run-best-pill hidden" id="runEndNewBest">NEW</span>
+                  </div>
+                  <div class="run-score-row">
+                    <span id="runEndBestBoltIcon"></span>
+                    <span class="run-score-big run-best-num" id="runEndBestScore">0</span>
+                  </div>
+                </div>
+              </div>
+              <div class="run-stars-line" id="runEndStarsLine"></div>
+            </div>
+
+            <div class="stat-box run-history-box">
+              <span class="stat-kicker">SHIFT SUMMARY</span>
+              <div class="run-shift-strip" id="runEndShiftStrip"></div>
+            </div>
+
+            <div class="stat-box hearts-box">
+              <div class="hearts-box-left">
+                <span class="stat-kicker">HEARTS LEFT</span>
+                <span class="hearts-big" id="runEndHeartsText">3 / 3</span>
+              </div>
+              <div class="hearts-box-icons" id="runEndHeartsIcons"></div>
+            </div>
+
+            <div class="modal-actions">
+              <button type="button" class="btn-brass-cta" id="runEndRetryBtn">↻ RETRY SHIFT</button>
+              <button type="button" class="btn-slate-secondary" id="runEndNewRunBtn">NEW RUN</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Minimal error fallback if waves.json fails to load -->
+      <section class="overlay hidden" id="overlayError" role="alert">
+        <div class="modal-card">
+          <div class="modal-banner banner-ember">LOAD ERROR</div>
+          <p class="error-copy" id="errorCopy">Could not load data/waves.json.</p>
+          <button type="button" class="btn-brass-cta" id="errorReloadBtn">RELOAD</button>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./src/app/game/main.js"></script>
+  </body>
+</html>
