@@ -494,7 +494,9 @@ export function evaluateOutcome(state, encounter) {
   const raiderPending = state.scheduledLoads.some((l) => l.type === 'raider' && !l.loaded);
   const workshopSafe =
     state.counters.breaches === 0 && !raiderPending && state.raiders.every((r) => r.status === 'killed');
-  const allBoltsBanked = state.counters.banks === totalBolts;
+  // A bolt the chute net saved at shift end counts as banked (D4, design brief).
+  // `banks` below stays the belt's own count; the prototype engine has no net.
+  const allBoltsBanked = state.counters.banks + (state.chuteNetBanks || 0) === totalBolts;
   // R14: only a shift that has ended by clearing can be a win.
   const finished = Boolean(state.finished);
   const endReason = state.endReason ?? null;

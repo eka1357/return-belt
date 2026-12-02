@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as v1 from './fixtures/engine-v1.js';
-import { cloneSnapshot, createInitialState, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
+import { cloneSnapshot, createInitialState, evaluateOutcome, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
 import { DEFAULT_CONFIG, resolveConfig } from '../src/sim/config.js';
 import { validateWaves } from '../src/sim/waves.js';
 import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
@@ -700,4 +700,28 @@ test('[R10] the countdown is exact on every small wave: the promised beat is the
   assert.ok(waves.some((w) => w.capBeat === 5 && JSON.stringify(w.entries) === JSON.stringify([{ beat: 1, type: 'raider', hp: 2 }, { beat: 5, type: 'bolt' }])));
   assert.ok(checks > 10000, `${checks} checks`);
   assert.ok(Date.now() - started < 60000, 'runs in under a minute');
+});
+
+test('[R14] a bolt saved by the chute net counts as banked: a cleared shift whose only bolt the net saved is a win', () => {
+  // Codex's reproduction.
+  const waves = wavesOf(shiftOf(bolts(1, 2, 3, 4, 5), 's1'), shiftOf(bolts(1), 's2'));
+  const play = (buyNet) => {
+    const run = api.createRun({ shiftCount: 2, shopAfterShifts: [1] }, waves, 1);
+    api.runShift(run, noTaps);
+    assert.equal(run.wallet, 5);
+    if (buyNet) assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: true });
+    api.startNextShift(run);
+    const summary = api.runShift(run, [true]);
+    return { run, summary, outcome: evaluateOutcome(run.shift, waves.shifts[1]) };
+  };
+  const net = play(true);
+  assert.deepEqual([net.summary.chuteNetBanks, net.run.score], [1, 6]);
+  const o = net.outcome;
+  assert.deepEqual(
+    [o.finished, o.endReason, o.breaches, o.totalBolts, o.banks, o.scraps, o.allBoltsBanked, o.win],
+    [true, 'cleared', 0, 1, 0, 1, true, true],
+  );
+  // The same play without the net loses the bolt, and the shift.
+  const bare = play(false).outcome;
+  assert.deepEqual([bare.allBoltsBanked, bare.win], [false, false]);
 });

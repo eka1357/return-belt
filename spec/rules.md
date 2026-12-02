@@ -113,13 +113,16 @@ shop purchases never change it.
 
 **R14. Shift outcome.** `evaluateOutcome` reports a shift as won only when it has
 ended by clearing (`endReason: 'cleared'`, R12), with no raider breached, every
-raider killed, and every bolt banked. A shift still in progress is never a win.
+raider killed, and every bolt banked. A bolt the chute net saves at shift end
+(D4) counts as banked for `allBoltsBanked` and so for the win. The outcome's
+`banks` field still counts only bolts banked at the till, as the prototype
+does. A shift still in progress is never a win.
 Its outcome says so with `finished: false` and `endReason: null`. A raider
 still waiting to board counts as not killed, so `workshopSafe` is false while
 one is pending. The bolt total counts bolts on the belt at the start, legacy
 `loads`, and bolt wave entries. `finished` and `endReason` are the only fields
 added to the prototype's outcome; every other field is unchanged.
-[`[outcome] bolts that arrive as wave entries count toward the bolt total: banking the only bolt wins, scrapping it loses`, `[R14] a shift still in progress is never a win, even with a raider still scheduled to board`, `[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`]
+[`[outcome] bolts that arrive as wave entries count toward the bolt total: banking the only bolt wins, scrapping it loses`, `[R14] a shift still in progress is never a win, even with a raider still scheduled to board`, `[R14] a bolt saved by the chute net counts as banked: a cleared shift whose only bolt the net saved is a win`, `[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`]
 
 ## Order inside a beat
 
