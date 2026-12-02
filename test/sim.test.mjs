@@ -130,6 +130,10 @@ test('Unseen U3 and U4: a full save exists, no bot full-saves within 10 beats, a
     assert.deepEqual([...firstTaps].sort(), enc.expectedWinningSingleBeats);
     assert.deepEqual(findWinningSingleTapBeats(enc), [], `${id} needs two taps`);
   }
+  // The 10-beat check above is the shift itself: U3 and U4 run 10 beats in the
+  // harness too. Every other encounter keeps the harness default.
+  assert.deepEqual([ENCOUNTERS.U3.maxBeats, ENCOUNTERS.U4.maxBeats], [10, 10]);
+  for (const id of ['A', 'B', 'EASY_A', 'EASY_B', 'U1', 'U2']) assert.equal(ENCOUNTERS[id].maxBeats, undefined, id);
   assert.deepEqual([...new Set(winningSchedules.U3)], ['1,8']);
   assert.deepEqual([...new Set(winningSchedules.U4)], ['2,9']);
   // One early, one late: each one's par fails the other.

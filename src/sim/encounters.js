@@ -86,6 +86,9 @@ export const ENCOUNTERS = {
     loads: [],
     expectedWinningSingleBeats: [1],
     winningSchedule: [1, 8],
+    // 10-beat shift: the bolt must be in the till by beat 10. The harness and
+    // the solver both read this; other encounters keep the harness default (20).
+    maxBeats: 10,
   },
   U4: {
     id: 'U4',
@@ -101,6 +104,7 @@ export const ENCOUNTERS = {
     loads: [],
     expectedWinningSingleBeats: [2],
     winningSchedule: [2, 9],
+    maxBeats: 10,
   },
 };
 
