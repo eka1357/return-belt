@@ -7,8 +7,9 @@ import {
   runSchedule,
   stepBeat,
 } from '../src/sim/engine.js';
-import { createShuffledPlaylist, ENCOUNTERS } from '../src/sim/encounters.js';
+import { beatLimitFor, createShuffledPlaylist, ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
 import {
+  compareRunAgainstBaselines,
   evaluatePoliciesOnEncounter,
   findWinningSingleTapBeats,
   runFourFixtureMatrix,
@@ -152,6 +153,31 @@ test('U3 and U4: the second tap is decided by the bolt (reverse a beat early and
     assert.deepEqual([early.outcome.breaches, early.outcome.banks], [0, 0], `${id}: tapping early kills the raider but loses the bolt`);
     const par = runSchedule(enc, (_, b) => b === first || b === second, { maxBeats: 10 });
     assert.deepEqual([par.outcome.breaches, par.outcome.banks, par.outcome.win], [0, 1, true]);
+  }
+});
+
+test("U3 and U4: bots are judged at each encounter's own 10-beat limit, so telemetry credits the par player over last-safe (Codex, PR #7)", () => {
+  for (const [id, taps] of [['U3', [1, 8]], ['U4', [2, 9]]]) {
+    const enc = ENCOUNTERS[id];
+    // What the harness does: play to the encounter's limit, then record telemetry.
+    const { outcome } = runSchedule(enc, (_, b) => taps.includes(b), { maxBeats: beatLimitFor(enc) });
+    assert.deepEqual([outcome.breaches, outcome.banks, outcome.win], [0, 1, true], `${id} par wins`);
+    const cmp = compareRunAgainstBaselines(enc, outcome);
+    const lastSafe = cmp.baselines.last_safe_raider;
+    assert.equal(lastSafe.banks, 0, `${id}: at 10 beats last-safe banks nothing`);
+    assert.equal(lastSafe.win, false, `${id}: last-safe does not win at 10 beats`);
+    assert.equal(cmp.beatsLastSafe, true, `${id}: the par player beats last-safe`);
+    assert.equal(cmp.matchesLastSafe, false);
+    for (const b of Object.values(cmp.baselines)) {
+      assert.ok(b.acceptedTapBeats.every((beat) => beat <= 10), `${id} ${b.id} tapped after beat 10: ${b.acceptedTapBeats}`);
+    }
+    // Every other entry point that runs or judges an encounter uses the same limit.
+    assert.deepEqual(evaluatePoliciesOnEncounter(enc), cmp.baselines);
+    assert.equal(runSchedule(enc, () => true).state.beat, 10, `${id}: runSchedule defaults to the encounter limit`);
+  }
+  // Encounters without their own limit use the harness default, 20 beats.
+  for (const id of ENCOUNTER_ORDER.filter((e) => !ENCOUNTERS[e].maxBeats)) {
+    assert.equal(beatLimitFor(ENCOUNTERS[id]), 20, id);
   }
 });
 

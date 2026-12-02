@@ -110,6 +110,16 @@ export const ENCOUNTERS = {
 
 export const ENCOUNTER_ORDER = ['A', 'B', 'EASY_A', 'EASY_B', 'U1', 'U2', 'U3', 'U4'];
 
+// Beats an encounter runs for in the harness unless it sets its own `maxBeats`
+// (U3 and U4 use 10). Everything that plays or judges an encounter (the live
+// harness, telemetry's bot comparisons, runSchedule, the policy evaluators)
+// uses beatLimitFor so the player and the bots get the same budget.
+export const DEFAULT_LIVE_BEATS = 20;
+
+export function beatLimitFor(encounter) {
+  return encounter?.maxBeats ?? DEFAULT_LIVE_BEATS;
+}
+
 export function getEncounter(id) {
   return ENCOUNTERS[id] || ENCOUNTERS.A;
 }

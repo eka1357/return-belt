@@ -1,3 +1,4 @@
+import { beatLimitFor } from './encounters.js';
 export const CELL_MIN = 0;
 export const CELL_MAX = 6;
 export const LOADER_CELL = 0;
@@ -391,7 +392,7 @@ export function evaluateOutcome(state, encounter) {
 
 export function runSchedule(encounter, tapScheduleOrPolicy, options = {}) {
   const isPolicy = typeof tapScheduleOrPolicy === 'function';
-  const maxBeats = options.maxBeats ?? (isPolicy ? 16 : 10);
+  const maxBeats = options.maxBeats ?? beatLimitFor(encounter);
   const state = createInitialState(encounter, {
     ...options,
     stopOnBreach: options.stopOnBreach ?? false,

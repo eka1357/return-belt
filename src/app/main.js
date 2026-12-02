@@ -5,6 +5,7 @@ import {
   stepBeat,
 } from '../sim/engine.js';
 import {
+  beatLimitFor,
   createShuffledPlaylist,
   ENCOUNTERS,
   getEncounter,
@@ -18,15 +19,9 @@ import { WorkshopRenderer } from './renderer.js';
 import { telemetryStore } from './telemetry.js';
 
 const SLIDE_MS = 520;
-// Beats per shift unless the encounter sets its own `maxBeats` (U3 and U4 use 10).
-const DEFAULT_LIVE_BEATS = 20;
 // Count-in before beat 1: the chip shows READY 3, 2, 1, one beat apart, and
 // beat 1 fires one beat after READY 1. A tap during the count-in arms beat 1.
 const COUNT_IN_BEATS = 3;
-
-function beatLimitFor(encounter) {
-  return encounter?.maxBeats ?? DEFAULT_LIVE_BEATS;
-}
 
 // DOM refs
 const modePills = document.getElementById('modePills');

@@ -1,5 +1,5 @@
 import { runSchedule } from './engine.js';
-import { ENCOUNTERS, ENCOUNTER_ORDER } from './encounters.js';
+import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor } from './encounters.js';
 
 export const BASELINE_POLICIES = {
   forward_only: {
@@ -138,7 +138,7 @@ export function verifyAll1024Schedules(beats = 10) {
   };
 }
 
-export function findWinningSingleTapBeats(encounter, maxCandidateBeat = 6, maxBeats = 16) {
+export function findWinningSingleTapBeats(encounter, maxCandidateBeat = 6, maxBeats = beatLimitFor(encounter)) {
   const winners = [];
   for (let beat = 1; beat <= maxCandidateBeat; beat++) {
     const { outcome } = runSchedule(encounter, (_, b) => b === beat, { maxBeats });
@@ -149,7 +149,7 @@ export function findWinningSingleTapBeats(encounter, maxCandidateBeat = 6, maxBe
   return winners;
 }
 
-export function evaluatePoliciesOnEncounter(encounter, maxBeats = 16) {
+export function evaluatePoliciesOnEncounter(encounter, maxBeats = beatLimitFor(encounter)) {
   const results = {};
   for (const [id, policy] of Object.entries(BASELINE_POLICIES)) {
     const { outcome } = runSchedule(encounter, policy.fn, { maxBeats });
@@ -182,8 +182,10 @@ export function evaluateAllEncountersSummary() {
   });
 }
 
-export function compareRunAgainstBaselines(encounter, runOutcome) {
-  const baselines = evaluatePoliciesOnEncounter(encounter);
+// The bots get the same beat budget as the player: the encounter's own limit
+// (beatLimitFor), unless the caller passes the limit the run actually had.
+export function compareRunAgainstBaselines(encounter, runOutcome, maxBeats = beatLimitFor(encounter)) {
+  const baselines = evaluatePoliciesOnEncounter(encounter, maxBeats);
   const lastSafe = baselines.last_safe_raider;
   const beatsLastSafe =
     runOutcome.breaches < lastSafe.breaches ||
