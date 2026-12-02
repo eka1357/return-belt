@@ -150,6 +150,7 @@ const uiState = {
   slideStartAudioSec: 0,
   pendingShiftEndAtSec: null,
   starRevealQueue: [],
+  pulseHitsByRaider: new Map(),
   startingRun: false,
   rafId: null,
 };
@@ -295,6 +296,7 @@ function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = fal
   uiState.armedTap = false;
   uiState.lockedFlashUntilSec = 0;
   uiState.crackedHeartIndex = -1;
+  uiState.pulseHitsByRaider = new Map();
 
   // Lock the 1,200 ms belt beat strictly onto AudioContext.currentTime so the belt never drifts
   // off the 100 BPM music loop (one belt beat every two music beats, starting on beat 0).
@@ -519,13 +521,52 @@ function advanceBeat(nowMs, beatAudioSec) {
 
   stageRenderer.triggerEvents(events, nowMs);
 
+  // Track per-raider hits within one reverse pulse (its reverse beats + rearm beats)
+  if (lastLog) {
+    if (lastLog.acceptedTap) {
+      uiState.pulseHitsByRaider = new Map();
+    } else if (lastLog.phaseBefore !== 'reversing' && lastLog.phaseBefore !== 'rearming') {
+      uiState.pulseHitsByRaider.clear();
+    }
+  }
+  const inPulse = Boolean(
+    lastLog &&
+      (lastLog.acceptedTap ||
+        lastLog.phaseBefore === 'reversing' ||
+        lastLog.phaseBefore === 'rearming')
+  );
+
   // Audio cues (exact kit gains in src/app/game/audio.js; beat hook intentionally silent)
   gameAudio.playBeat(s.direction);
+  let praiseHit = null;
   for (const ev of events) {
-    if (ev.type === 'hit') gameAudio.playHit(ev.killed);
-    else if (ev.type === 'bank') gameAudio.playBank();
-    else if (ev.type === 'scrap') gameAudio.playScrap();
-    else if (ev.type === 'breach') gameAudio.playBreach();
+    if (ev.type === 'hit') {
+      gameAudio.playHit(ev.killed);
+      if (inPulse && ev.raiderId) {
+        const count = (uiState.pulseHitsByRaider.get(ev.raiderId) || 0) + 1;
+        uiState.pulseHitsByRaider.set(ev.raiderId, count);
+        if (count >= 2 && (!praiseHit || count > praiseHit.count)) {
+          praiseHit = { count, pos: ev.pos };
+        }
+      }
+    } else if (ev.type === 'bank') {
+      gameAudio.playBank();
+    } else if (ev.type === 'scrap') {
+      gameAudio.playScrap();
+    } else if (ev.type === 'breach') {
+      gameAudio.playBreach();
+    }
+  }
+  if (praiseHit) {
+    const isTriple = praiseHit.count >= 3;
+    stageRenderer.triggerPraise(
+      isTriple ? 'TRIPLE HIT!' : 'DOUBLE HIT!',
+      praiseHit.pos,
+      nowMs,
+      uiState.beatMs
+    );
+    if (isTriple) gameAudio.playTripleHit();
+    else gameAudio.playDoubleHit();
   }
   if ((s.chuteNetBanks || 0) > chuteNetBefore) {
     gameAudio.playBank();
