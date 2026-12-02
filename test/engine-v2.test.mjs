@@ -10,8 +10,8 @@ import * as v1 from './fixtures/engine-v1.js';
 import { cloneSnapshot, createInitialState, evaluateOutcome, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
 import { DEFAULT_CONFIG, OVERTIME_HP_CAP, resolveConfig } from '../src/sim/config.js';
 import { validateWaves } from '../src/sim/waves.js';
-import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
-import { evaluatePoliciesOnEncounter, findWinningSingleTapBeats } from '../src/sim/policies.js';
+import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor } from '../src/sim/encounters.js';
+import { BASELINE_POLICIES, compareRunAgainstBaselines, evaluatePoliciesOnEncounter, findWinningSingleTapBeats } from '../src/sim/policies.js';
 import * as api from '../src/sim/api.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,7 +41,7 @@ const noTaps = () => false;
 
 // ---------- regression ----------
 
-test('[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule', () => {
+test('[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule', () => {
   const beats = 10;
   let runs = 0;
   for (const mode of ['committed', 'free_toggle']) {
@@ -68,13 +68,25 @@ test('[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engin
       }
     }
   }
-  assert.equal(runs, 2 * 2 * 6 * 1024);
+  assert.deepEqual(ENCOUNTER_ORDER, ['A', 'B', 'EASY_A', 'EASY_B', 'U1', 'U2', 'U3', 'U4']);
+  assert.equal(runs, 2 * 2 * 8 * 1024);
 });
 
-test('[regression] single-tap winners and baseline bot results are unchanged for all six encounters', () => {
+test('[regression] single-tap winners and baseline bot results match the frozen engine on all eight encounters', () => {
+  assert.equal(ENCOUNTER_ORDER.length, 8);
   for (const id of ENCOUNTER_ORDER) {
     const enc = ENCOUNTERS[id];
-    assert.deepEqual(findWinningSingleTapBeats(enc), enc.expectedWinningSingleBeats, id);
+    // Both engines get the same beat budget: the encounter's own limit (U3 and
+    // U4: 10), otherwise the harness default (20), as the policies use.
+    const budget = beatLimitFor(enc);
+    const winners = findWinningSingleTapBeats(enc);
+    // U3 and U4 need two taps (winningSchedule); their expectedWinningSingleBeats
+    // is the first tap of that pair, and no single tap wins (as in sim.test.mjs).
+    assert.deepEqual(winners, enc.winningSchedule ? [] : enc.expectedWinningSingleBeats, id);
+    const frozenWinners = [1, 2, 3, 4, 5, 6].filter(
+      (beat) => v1.runSchedule(enc, (_, b) => b === beat, { maxBeats: budget }).outcome.win,
+    );
+    assert.deepEqual(winners, frozenWinners, `${id} single-tap winners, new vs frozen engine`);
     const now = evaluatePoliciesOnEncounter(enc);
     for (const [policyId, res] of Object.entries(now)) {
       const before = v1.runSchedule(enc, (s, b) => {
@@ -88,7 +100,7 @@ test('[regression] single-tap winners and baseline bot results are unchanged for
           last_safe_raider: (st) => st.phase === 'ready' && st.raiders.some((r) => r.status === 'alive' && r.pos === 5),
         };
         return fns[policyId](s, b);
-      }, { maxBeats: 16 }).outcome;
+      }, { maxBeats: budget }).outcome;
       assert.equal(res.win, before.win, `${id} ${policyId} win`);
       assert.equal(res.banks, before.banks, `${id} ${policyId} banks`);
       assert.equal(res.breaches, before.breaches, `${id} ${policyId} breaches`);
@@ -884,4 +896,50 @@ test('[data] parBolts is optional per shift: an integer from 0 to the shift\'s b
   }
   // Overtime raises HP at run time only: wave data still stops at 4 HP.
   assert.match(validateWaves(wavesOf(shiftOf([{ beat: 1, type: 'raider', hp: 5 }]))).join(), /hp must be an integer from 2 to 4/);
+});
+
+test('[R12] harness runs: the engine\'s own cap (capBeat = the encounter\'s limit) ends every run, with finished and endReason right at the cap', () => {
+  // As src/app/main.js builds a run: committed mode, stopOnBreach, capBeat = beatLimitFor.
+  const ends = {};
+  for (const id of ENCOUNTER_ORDER) {
+    const enc = ENCOUNTERS[id];
+    const limit = beatLimitFor(enc);
+    for (let mask = 0; mask < 1 << 10; mask++) {
+      const s = createInitialState(enc, { mode: 'committed', stopOnBreach: true, capBeat: limit });
+      while (!s.finished) {
+        assert.ok(s.beat < limit, `${id} ${mask}: still running after beat ${s.beat}`);
+        assert.equal(s.endReason, null);
+        stepBeat(s, Boolean(mask & (1 << s.beat)));
+      }
+      const key = `${id} ${s.endReason}`;
+      ends[key] = (ends[key] || 0) + 1;
+      assert.ok(s.beat <= limit, `${id} ${mask}: ended after the cap`);
+      if (s.endReason === 'cap') {
+        assert.equal(s.beat, limit, `${id} ${mask}: the cap ends the run exactly on beat ${limit}`);
+        assert.ok(s.raiders.every((r) => r.status !== 'alive'), 'raiders left at the cap have breached');
+        assert.ok(s.bolts.every((b) => b.status !== 'on_belt'), 'bolts left at the cap are stranded');
+        assert.equal(s.beatLog[s.beatLog.length - 1].beat, limit);
+      } else {
+        assert.ok(['cleared', 'breach_stop'].includes(s.endReason), `${id} ${mask}: ${s.endReason}`);
+      }
+      const out = evaluateOutcome(s, enc);
+      assert.deepEqual([out.finished, out.endReason], [true, s.endReason]);
+      if (s.endReason === 'cap') assert.equal(out.win, false, 'a capped run is never a win');
+    }
+  }
+  // U3 and U4 do reach their 10-beat cap; the other encounters never reach 20.
+  assert.ok(ends['U3 cap'] > 0 && ends['U4 cap'] > 0, JSON.stringify(ends));
+  for (const id of ['A', 'B', 'EASY_A', 'EASY_B', 'U1', 'U2']) assert.equal(ends[`${id} cap`], undefined, id);
+
+  // A raider stalled to the cap breaches there, for the player and for the bots
+  // telemetry compares with: same rules, same cap.
+  for (const id of ['U3', 'U4']) {
+    const enc = ENCOUNTERS[id];
+    const limit = beatLimitFor(enc);
+    const lastSafe = BASELINE_POLICIES.last_safe_raider.fn;
+    const player = runSchedule(enc, lastSafe, { maxBeats: limit, capBeat: limit }).outcome;
+    const cmp = compareRunAgainstBaselines(enc, player);
+    assert.equal(cmp.matchesLastSafe, true, `${id}: playing exactly like last-safe matches it`);
+    assert.equal(cmp.baselines.last_safe_raider.breaches, player.breaches);
+  }
 });

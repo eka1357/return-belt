@@ -1,16 +1,25 @@
 import { pathToFileURL } from 'node:url';
 import { initialize, advance, stateKey } from './legacy-sim.mjs';
+import { beatLimitFor } from '../src/sim/encounters.js';
 import { BASELINE_POLICIES } from '../src/sim/policies.js';
 
 export const cells = [1, 2, 4, 5];
 export const bots = {
   forward: BASELINE_POLICIES.forward_only.fn,
   ready: BASELINE_POLICIES.always_rearm.fn,
-  ...Object.fromEntries([3, 4, 5, 6].map(n => [`every ${n}`, (_, beat) => (beat - 1) % n === 0])),
+  'fixed beat 1': BASELINE_POLICIES.fixed_beat_1.fn,
+  'fixed beat 2': BASELINE_POLICIES.fixed_beat_2.fn,
   'after riveter': (s, _, cell) => s.raiders.some(r => r.status === 'alive' &&
     r.pos === r.prevPos + 1 && (r.prevPos === 3 || r.prevPos === cell)),
   'last safe': BASELINE_POLICIES.last_safe_raider.fn,
 };
+
+for (const period of [3, 4, 5, 6]) {
+  for (let start = 1; start <= period; start++) {
+    const name = start === 1 ? `every ${period}` : `every ${period} from ${start}`;
+    bots[name] = (_, beat) => beat >= start && (beat - start) % period === 0;
+  }
+}
 
 export function compare(a, b) {
   return a.breaches - b.breaches || b.banks - a.banks || a.taps - b.taps;
@@ -25,7 +34,7 @@ function result(s, net) {
 }
 
 function settings(wave, options) {
-  const maxBeats = options.maxBeats ?? wave.maxBeats ?? 10;
+  const maxBeats = options.maxBeats ?? beatLimitFor(wave);
   if (!Number.isSafeInteger(maxBeats) || maxBeats < 1) throw Error('Expected a positive beat cap');
   if (options.cell != null && !cells.includes(options.cell)) throw Error('Invalid second riveter cell');
   return { ...options, maxBeats };

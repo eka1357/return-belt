@@ -5,7 +5,9 @@ import {
   stepBeat,
 } from '../sim/engine.js';
 import {
+  beatLimitFor,
   createShuffledPlaylist,
+  DEFAULT_LIVE_BEATS,
   ENCOUNTERS,
   getEncounter,
 } from '../sim/encounters.js';
@@ -18,18 +20,24 @@ import { WorkshopRenderer } from './renderer.js';
 import { telemetryStore } from './telemetry.js';
 
 const SLIDE_MS = 520;
-const INITIAL_SETTLE_MS = 600;
-const MAX_LIVE_BEATS = 20;
+// Count-in before beat 1: the chip and stage banner show READY 3, 2, 1, one
+// beat apart, and beat 1 fires one beat after READY 1. A tap during the
+// count-in arms beat 1.
+const COUNT_IN_BEATS = 3;
+const DEFAULT_PLAYLIST_LENGTH = createShuffledPlaylist(101, { fullShuffle: false }).length;
 
 // DOM refs
 const modePills = document.getElementById('modePills');
 const playtestBadge = document.getElementById('playtestBadge');
 const shiftLabel = document.getElementById('shiftLabel');
 const seedLabel = document.getElementById('seedLabel');
+const beatChip = document.getElementById('beatChip');
 const beatText = document.getElementById('beatText');
 const beatProgressFill = document.getElementById('beatProgressFill');
 const muteBtn = document.getElementById('muteBtn');
 const labBtn = document.getElementById('labBtn');
+const countInBanner = document.getElementById('countInBanner');
+const countInNum = document.getElementById('countInNum');
 const workshopSvg = document.getElementById('workshopSvg');
 const phasePill = document.getElementById('phasePill');
 const miniStats = document.getElementById('miniStats');
@@ -50,6 +58,7 @@ const retryBtn = document.getElementById('retryBtn');
 const nextBtn = document.getElementById('nextBtn');
 
 const playtestDoneOverlay = document.getElementById('playtestDoneOverlay');
+const playtestDoneTitle = document.getElementById('playtestDoneTitle');
 
 const labDrawer = document.getElementById('labDrawer');
 const closeLabBtn = document.getElementById('closeLabBtn');
@@ -154,8 +163,23 @@ function updateLeverAndCycleUi(nowMs) {
   const totalBolts =
     (appState.currentEncounter.bolts?.length || 0) +
     (appState.currentEncounter.loads?.length || 0);
+  const limit = beatLimitFor(appState.currentEncounter);
+  const inCountIn = appState.countInLeft > 0;
 
-  beatText.textContent = `BEAT ${s.beat}`;
+  if (inCountIn) {
+    beatText.textContent = `READY ${appState.countInLeft}`;
+    beatChip.classList.add('is-count-in');
+    beatChip.classList.remove('cap-short');
+    countInNum.textContent = String(appState.countInLeft);
+    countInBanner.classList.remove('is-hidden');
+    countInBanner.classList.toggle('armed', appState.armedTap);
+  } else {
+    beatText.innerHTML = `BEAT ${s.beat} <span class="beat-cap">/ ${limit}</span>`;
+    beatChip.classList.remove('is-count-in');
+    beatChip.classList.toggle('cap-short', limit < DEFAULT_LIVE_BEATS);
+    countInBanner.classList.add('is-hidden');
+    countInBanner.classList.remove('armed');
+  }
   miniStats.textContent = `TILL ${s.counters.banks}/${totalBolts} · HITS ${s.counters.hits}`;
 
   // Determine active segment in the 2B + 2F cycle from the beat currently animating
@@ -203,7 +227,7 @@ function updateLeverAndCycleUi(nowMs) {
     if (tapAcceptedNow) {
       if (appState.armedTap) {
         phasePill.className = 'phase-pill phase-armed';
-        phasePill.textContent = 'ARMED · NEXT BEAT';
+        phasePill.textContent = inCountIn ? 'ARMED · BEAT 1' : 'ARMED · NEXT BEAT';
       } else {
         phasePill.className = 'phase-pill phase-ready';
         phasePill.textContent = 'READY';
@@ -231,8 +255,8 @@ function updateLeverAndCycleUi(nowMs) {
   if (appState.ruleset === 'free_toggle') {
     if (appState.armedTap) {
       reverseBtn.classList.add('armed');
-      revBtnMain.textContent = 'ARMED · TOGGLES NEXT BEAT';
-      revBtnSub.textContent = 'Tap fires on next beat tick';
+      revBtnMain.textContent = inCountIn ? '◀▶ ARMED · BEAT 1' : '◀▶ ARMED · NEXT BEAT';
+      revBtnSub.textContent = inCountIn ? 'Toggles when beat 1 starts' : 'Tap fires on next beat tick';
     } else {
       revBtnMain.textContent = '◀▶ TOGGLE DIRECTION';
       revBtnSub.textContent = 'Free-toggle diagnostic mode';
@@ -243,8 +267,13 @@ function updateLeverAndCycleUi(nowMs) {
   if (tapAcceptedNow) {
     if (appState.armedTap) {
       reverseBtn.classList.add('armed');
-      revBtnMain.textContent = '◀◀ ARMED FOR NEXT BEAT';
-      revBtnSub.textContent = 'Pulse latches on beat tick';
+      if (inCountIn) {
+        revBtnMain.textContent = '◀◀ ARMED · BEAT 1';
+        revBtnSub.textContent = 'Reverses when beat 1 starts';
+      } else {
+        revBtnMain.textContent = '◀◀ ARMED · NEXT BEAT';
+        revBtnSub.textContent = 'Pulse latches on beat tick';
+      }
     } else {
       revBtnMain.textContent = '◀◀ REVERSE';
       revBtnSub.textContent = '2 backward beats · 2 forward rearm';
@@ -351,6 +380,8 @@ function startEncounter(encounter, { isRetry = false } = {}) {
   appState.simState = createInitialState(encounter, {
     mode: appState.ruleset,
     stopOnBreach: true,
+    // The engine's own shift cap, where the engine supports one (engine v2).
+    capBeat: beatLimitFor(encounter),
   });
   appState.prevSnapshot = cloneSnapshot(appState.simState);
   appState.currSnapshot = cloneSnapshot(appState.simState);
@@ -361,7 +392,8 @@ function startEncounter(encounter, { isRetry = false } = {}) {
   const now = performance.now();
   appState.lastTickMs = now;
   appState.slideStartMs = now - SLIDE_MS;
-  appState.currentBeatIntervalMs = appState.beatMs + INITIAL_SETTLE_MS;
+  appState.countInLeft = COUNT_IN_BEATS;
+  appState.currentBeatIntervalMs = appState.beatMs;
   appState.nextBeatDueMs = now + appState.currentBeatIntervalMs;
 
   renderer.clearFx();
@@ -394,7 +426,8 @@ function advanceSimulationBeat(nowMs) {
     else if (ev.type === 'breach') soundEngine.playBreach();
   }
 
-  if (s.beat >= MAX_LIVE_BEATS && !s.finished) {
+  // The engine ends the shift at its cap when it has one; otherwise stop here.
+  if (s.beat >= beatLimitFor(appState.currentEncounter) && !s.finished) {
     s.finished = true;
   }
 
@@ -411,7 +444,17 @@ function animationLoop(nowMs) {
   const s = appState.simState;
 
   if (!appState.paused && !s.finished) {
-    if (nowMs >= appState.nextBeatDueMs) {
+    if (nowMs >= appState.nextBeatDueMs && appState.countInLeft > 1) {
+      // Count-in tick: no engine step, and an armed tap stays armed for beat 1.
+      appState.countInLeft -= 1;
+      soundEngine.playBeat(1);
+      updateLeverAndCycleUi(nowMs);
+      appState.lastTickMs = nowMs;
+      appState.currentBeatIntervalMs = appState.beatMs;
+      appState.nextBeatDueMs = nowMs + appState.beatMs;
+    } else if (nowMs >= appState.nextBeatDueMs) {
+      // The tick after READY 1 is beat 1.
+      appState.countInLeft = 0;
       advanceSimulationBeat(nowMs);
       appState.lastTickMs = nowMs;
       appState.currentBeatIntervalMs = appState.beatMs;
@@ -469,11 +512,17 @@ function handleReversePress(e) {
   updateLeverAndCycleUi(now);
 }
 
+function syncPlaylistCountCopy(count = DEFAULT_PLAYLIST_LENGTH) {
+  startPlaytestBtn.textContent = `Start Blind ${count}-Shift`;
+  playtestDoneTitle.textContent = `All ${count} Shifts Finished`;
+}
+
 function startPlaylistMode(mode, seed) {
   appState.appMode = mode;
   appState.seed = Number(seed) || 101;
   seedInput.value = String(appState.seed);
   appState.playlist = createShuffledPlaylist(appState.seed, { fullShuffle: false });
+  syncPlaylistCountCopy(appState.playlist.length);
   appState.shiftIndex = 0;
   startEncounter(appState.playlist[0], { isRetry: false });
 }
@@ -484,6 +533,7 @@ function goToNextEncounter() {
       appState.shiftIndex += 1;
       startEncounter(appState.playlist[appState.shiftIndex], { isRetry: false });
     } else if (appState.appMode === 'playtest') {
+      syncPlaylistCountCopy(appState.playlist.length);
       resultOverlay.classList.add('hidden');
       playtestDoneOverlay.classList.remove('hidden');
     } else {
@@ -788,6 +838,7 @@ clearTelemetryBtn.addEventListener('click', () => {
 // Boot directly into the workshop from URL parameters
 function boot() {
   updateMuteUi();
+  syncPlaylistCountCopy(DEFAULT_PLAYLIST_LENGTH);
   const params = new URLSearchParams(window.location.search);
   const modeParam = params.get('mode');
   const seedParam = Number(params.get('seed')) || 101;
