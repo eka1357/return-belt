@@ -21,7 +21,7 @@ const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8
 // ---------- helpers ----------
 
 function shiftOf(entries, id = 'test') {
-  return { id, entries };
+  return { id, tip: 'A test tip.', entries };
 }
 
 function wavesOf(...shifts) {
@@ -130,7 +130,7 @@ test('[config] defaults are the prototype values and every constant is overridab
     capExtraBeats: 20,
     shopAfterShifts: [1, 2, 3, 4],
     secondRiveterCells: [1, 2, 4, 5],
-    costs: { secondRiveter: 8, chuteNet: 5, doorPlate: 6, secondDoorPlate: 9 },
+    costs: { secondRiveter: 8, chuteNet: 3, doorPlate: 6, secondDoorPlate: 9 },
     overtimeHpBonus: 1,
     overtimeBeatMs: 900,
   });
@@ -312,9 +312,9 @@ test('[R13] a run is five shifts with a shop after shifts 1-4; wallet carries ov
   assert.deepEqual(phases, ['shop', 'shop', 'shop', 'shop', 'over']);
   assert.equal(run.result, 'survived');
   assert.deepEqual(run.history.map((h) => h.banks), [8, 5, 6, 7, 8]);
-  assert.deepEqual(run.history.map((h) => h.walletAfter), [8, 5, 6, 7, 15]);
+  assert.deepEqual(run.history.map((h) => h.walletAfter), [8, 5, 8, 9, 17]);
   assert.equal(run.score, 34, 'score = all bolts banked, spending does not lower it');
-  assert.equal(run.wallet, 34 - 8 - 5 - 6);
+  assert.equal(run.wallet, 34 - 8 - 3 - 6);
   assert.equal(run.hearts, 4);
 });
 
@@ -359,9 +359,9 @@ test('[defender] second riveter: costs 8, goes on a chosen cell in {1,2,4,5}, hi
   assert.deepEqual(run.shift.beatLog.filter((b) => b.hits).map((b) => b.beat), [1, 3], 'hit on cell 1 the beat it boards, then on cell 3');
 });
 
-test('[defender] chute net: costs 5, banks the first scrapped bolt of each shift at shift end', () => {
+test('[defender] chute net: costs 3, banks the first scrapped bolt of each shift at shift end', () => {
   // Shift 2: tap on beat 1 so bolts dropped on beats 1 and 2 are both scrapped; bolt 3 banks.
-  const run = runToShopWith(5, [shiftOf(bolts(1, 2, 3), 's2'), shiftOf(bolts(1), 's3')]);
+  const run = runToShopWith(3, [shiftOf(bolts(1, 2, 3), 's2'), shiftOf(bolts(1), 's3')]);
   assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: true });
   assert.equal(run.wallet, 0);
   api.startNextShift(run);
@@ -370,7 +370,7 @@ test('[defender] chute net: costs 5, banks the first scrapped bolt of each shift
   assert.equal(s2.banks, 1);
   assert.equal(s2.chuteNetBanks, 1, 'only the first scrap is saved');
   assert.equal(s2.walletAfter, 2);
-  assert.equal(s2.scoreAfter, 5 + 1 + 1);
+  assert.equal(s2.scoreAfter, 3 + 1 + 1);
   api.startNextShift(run);
   assert.equal(api.runShift(run, noTaps).chuteNetBanks, 0, 'no scrap, nothing to save');
 });
@@ -420,8 +420,8 @@ test('[defender] door plate: buyable twice, 6 then 9 bolts, each +1 max heart an
 });
 
 test('[defender] the shop refuses purchases when closed, unaffordable or unknown; costs come from config', () => {
-  const run = runToShopWith(4, [shiftOf(bolts(1), 's2')]);
-  assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: false, reason: 'not_enough_bolts' });
+  const run = runToShopWith(2, [shiftOf(bolts(1), 's2')]);
+  assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: false, reason: 'not_enough_bolts' }, 'the chute net costs 3');
   assert.deepEqual(api.buyDefender(run, 'laser'), { ok: false, reason: 'unknown_defender' });
   api.startNextShift(run);
   assert.deepEqual(api.buyDefender(run, 'chuteNet'), { ok: false, reason: 'shop_closed' });
@@ -453,21 +453,23 @@ test('[session] retryShift restores hearts, wallet, score and defenders to the s
 // [endReason, beats, banks, chuteNetBanks, scraps, breaches, kills] per shift.
 const GOLDEN_MIXED_RUN = {
   result: 'survived',
-  hearts: 4, // door plate bought after shift 2
-  wallet: 5, // 16 banked - 6 door plate - 5 chute net
-  score: 16, // 15 bolts at the door + 1 saved by the chute net in shift 5
+  hearts: 3, // the door plate is never affordable after the chute net
+  wallet: 14, // 17 banked - 3 chute net
+  score: 17, // 15 bolts at the door + 1 saved by the chute net in each of shifts 4 and 5
   shifts: [
     ['cleared', 24, 3, 0, 0, 0, 2],
     ['cleared', 24, 3, 0, 0, 0, 3],
     ['cleared', 23, 3, 0, 0, 0, 3],
-    ['cleared', 23, 3, 0, 1, 0, 3],
+    ['cleared', 23, 3, 1, 1, 0, 3],
     ['cleared', 28, 3, 1, 1, 0, 4],
   ],
+  // The chute net costs 3 (was 5): bought with shift 1's 3 bolts. The door
+  // plate (6) and second riveter (8) are short; the second net is already owned.
   shop: [
-    { ok: false, reason: 'not_enough_bolts' },
     { ok: true },
     { ok: false, reason: 'not_enough_bolts' },
-    { ok: true },
+    { ok: false, reason: 'not_enough_bolts' },
+    { ok: false, reason: 'already_owned' },
   ],
 };
 
