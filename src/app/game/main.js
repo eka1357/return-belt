@@ -330,14 +330,27 @@ function updateGameplayHud({ crackHeartIndex = -1, popWallet = false } = {}) {
 
   shiftPillLabel.textContent = `SHIFT ${run.shiftNumber} / ${run.config.shiftCount}`;
 
-  // Shift progress bar -> becomes a beats-left countdown once every entry has dropped
+  // Shift progress bar: stays full after all entries drop; show urgent "N LEFT" only when <= 5 beats left; hide when finished.
   const allDropped = s.scheduledLoads.every((l) => l.loaded || l.expiredAtCap);
-  if (allDropped) {
+  const shiftEnded = s.finished || run.phase !== 'shift';
+  if (shiftEnded) {
+    shiftCountdown.classList.add('hidden');
+    shiftCountdown.classList.remove('urgent');
+    shiftProgressTrack.classList.remove('hidden');
+    shiftProgressFill.style.width = '100%';
+  } else if (allDropped) {
     const beatsLeft = Math.max(0, (s.capBeat ?? s.beat) - s.beat);
-    shiftProgressTrack.classList.add('hidden');
-    shiftCountdown.classList.remove('hidden');
-    shiftCountdown.textContent = `${beatsLeft} LEFT`;
-    shiftCountdown.classList.toggle('urgent', beatsLeft <= 5);
+    if (beatsLeft <= 5) {
+      shiftProgressTrack.classList.add('hidden');
+      shiftCountdown.classList.remove('hidden');
+      shiftCountdown.textContent = `${beatsLeft} LEFT`;
+      shiftCountdown.classList.add('urgent');
+    } else {
+      shiftCountdown.classList.add('hidden');
+      shiftCountdown.classList.remove('urgent');
+      shiftProgressTrack.classList.remove('hidden');
+      shiftProgressFill.style.width = '100%';
+    }
   } else {
     const schedLen = Math.max(1, scheduleLength(shiftWave));
     const droppedCount = s.scheduledLoads.filter((l) => l.loaded).length;
@@ -347,6 +360,7 @@ function updateGameplayHud({ crackHeartIndex = -1, popWallet = false } = {}) {
     const pct = Math.round(Math.max(beatFrac, dropFrac * 0.96) * 100);
     shiftProgressTrack.classList.remove('hidden');
     shiftCountdown.classList.add('hidden');
+    shiftCountdown.classList.remove('urgent');
     shiftProgressFill.style.width = `${pct}%`;
   }
 
@@ -573,15 +587,23 @@ function showShiftEndModal() {
   shiftEndBanner.classList.remove('banner-ember');
 
   const reqs = [
-    { label: 'No breach', earned: starRes.stars >= 1, center: false, size: 66 },
+    {
+      label: starRes.noBreach ? 'No breach' : 'BREACHED',
+      breached: !starRes.noBreach,
+      earned: starRes.stars >= 1,
+      center: false,
+      size: 66,
+    },
     {
       label: starRes.twoStarBolts !== null ? `Bank ${starRes.twoStarBolts}` : 'No par',
+      breached: false,
       earned: starRes.stars >= 2,
       center: true,
       size: 76,
     },
     {
       label: starRes.threeStarBolts !== null ? `Bank ${starRes.threeStarBolts} (par)` : 'No par',
+      breached: false,
       earned: starRes.stars >= 3,
       center: false,
       size: 66,
@@ -593,7 +615,7 @@ function showShiftEndModal() {
     .map(
       (r, idx) => `<div class="star-col${r.center ? ' center' : ''}" data-star-col="${idx}">
         <span class="star-slot" data-star-slot="${idx}">${starSvgMarkup(false, r.size)}</span>
-        <span class="star-req muted" data-star-req="${idx}">${r.label}</span>
+        <span class="star-req${r.breached ? ' breached' : ' muted'}" data-star-req="${idx}">${r.label}</span>
       </div>`
     )
     .join('');
@@ -623,7 +645,9 @@ function showShiftEndModal() {
     uiState.starRevealQueue[uiState.starRevealQueue.length - 1].showNewBest = true;
   }
 
-  shiftEndStarsSummary.textContent = `${starRes.stars} OF 3 STARS`;
+  shiftEndStarsSummary.textContent = starRes.noBreach
+    ? `${starRes.stars} OF 3 STARS`
+    : '0 OF 3 STARS · A RAIDER GOT THROUGH';
 
   if (starRes.parBolts !== null) {
     shiftEndParPill.classList.remove('hidden');
