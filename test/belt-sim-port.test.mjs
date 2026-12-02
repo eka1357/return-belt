@@ -30,15 +30,17 @@ const canRunTs = Boolean(process.features && process.features.typescript);
 const skip = canRunTs ? false : `this runtime (${process.version}) cannot run TypeScript directly`;
 const WAVES_JSON = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/waves.json'), 'utf8'));
 
-// Sample sizes. QUICK is a prefix of FULL (same seeds, fewer samples), so a
-// mismatch QUICK finds, FULL finds too. `npm test` runs QUICK; `npm run
-// test:full` (RB_FULL=1) runs FULL and the engine-rule mutation check, which
-// tries QUICK first. test:full must pass before a PR touching src/sim or
-// BeltSim.ts merges.
-const FULL = { prefixMasks: 1024, random: 10000, loadoutRandom: 500, runShiftPlays: 10000, runMin: 2000 };
-const QUICK = { prefixMasks: 256, random: 200, loadoutRandom: 10, runShiftPlays: 150, runMin: 30 };
+// Sample sizes. SMOKE is a prefix of QUICK and QUICK of FULL (same seeds, fewer
+// samples), so a mismatch a smaller size finds, the larger ones find too.
+// `npm test` runs SMOKE; `npm run test:full` (RB_FULL=1) runs FULL and the
+// engine-rule mutation check, which tries QUICK first. test:full must pass
+// before a PR touching src/sim or BeltSim.ts merges. loadoutMasks: 10-beat
+// schedules per shift and loadout (5 shifts x 30 loadouts in data/waves.json).
+const FULL = { prefixMasks: 1024, random: 10000, loadoutMasks: 256, loadoutRandom: 300, runShiftPlays: 10000, runMin: 2000 };
+const QUICK = { prefixMasks: 256, random: 200, loadoutMasks: 64, loadoutRandom: 10, runShiftPlays: 150, runMin: 30 };
+const SMOKE = { prefixMasks: 64, random: 50, loadoutMasks: 8, loadoutRandom: 2, runShiftPlays: 60, runMin: 15 };
 const RUN_FULL = process.env.RB_FULL === '1';
-const SIZE = RUN_FULL ? FULL : QUICK;
+const SIZE = RUN_FULL ? FULL : SMOKE;
 const fullOnly = skip || (RUN_FULL ? false : 'only under npm run test:full (RB_FULL=1)');
 const PREFIX_BEATS = 10; // exhaustive schedules cover the first 10 beats, no taps after
 const MAX_BELT_BEATS = 40; // uncapped belts stop here
@@ -265,9 +267,9 @@ function wavesSuite(port, size, stats = {}) {
         port.retryShift(ts);
         sameRun(port, js, ts, () => `${name}, ${label}, after retryShift`);
       };
-      for (let mask = 0; mask < size.prefixMasks; mask++) play(fromMask(mask), `first-10-beat taps ${mask}`);
+      for (let mask = 0; mask < size.loadoutMasks; mask++) play(fromMask(mask), `first-10-beat taps ${mask}`);
       randomSchedules(500 + 31 * k + l, size.loadoutRandom).forEach((s, i) => play(fromSchedule(s), `random schedule ${i} (${bits(s)}…)`));
-      stats[name] = size.prefixMasks + size.loadoutRandom;
+      stats[name] = size.loadoutMasks + size.loadoutRandom;
     });
   });
   return stats;

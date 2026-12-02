@@ -172,13 +172,32 @@ test("U3 and U4: bots are judged at each encounter's own 10-beat limit, so telem
       assert.ok(b.acceptedTapBeats.every((beat) => beat <= 10), `${id} ${b.id} tapped after beat 10: ${b.acceptedTapBeats}`);
     }
     // Every other entry point that runs or judges an encounter uses the same limit.
-    // The bots run under the same engine cap the harness gives the player (capBeat = limit).
-    assert.deepEqual(evaluatePoliciesOnEncounter(enc, beatLimitFor(enc), { capBeat: beatLimitFor(enc) }), cmp.baselines);
+    // The bots run under the same engine cap and stop condition the harness gives the player.
+    assert.deepEqual(evaluatePoliciesOnEncounter(enc, beatLimitFor(enc), { capBeat: beatLimitFor(enc), stopOnBreach: true }), cmp.baselines);
     assert.equal(runSchedule(enc, () => true).state.beat, 10, `${id}: runSchedule defaults to the encounter limit`);
   }
   // Encounters without their own limit use the harness default, 20 beats.
   for (const id of ENCOUNTER_ORDER.filter((e) => !ENCOUNTERS[e].maxBeats)) {
     assert.equal(beatLimitFor(ENCOUNTERS[id]), 20, id);
+  }
+});
+
+test('telemetry bots stop on the first breach, as the harness player does, so the comparison is like for like (Codex, PR #4)', () => {
+  // Codex's reproduction: U3 with no taps. The harness (stopOnBreach, capBeat = limit)
+  // ends on beat 2 with one breach and no banks; forward_only must record the same.
+  const enc = ENCOUNTERS.U3;
+  const limit = beatLimitFor(enc);
+  const player = runSchedule(enc, () => false, { maxBeats: limit, capBeat: limit, stopOnBreach: true });
+  assert.deepEqual([player.outcome.breaches, player.outcome.banks, player.state.beat], [1, 0, 2]);
+  const cmp = compareRunAgainstBaselines(enc, player.outcome);
+  const fwd = cmp.baselines.forward_only;
+  assert.deepEqual([fwd.breaches, fwd.banks], [player.outcome.breaches, player.outcome.banks], 'forward_only plays exactly like a player who never taps');
+  // Every encounter, every bot: the baseline equals the bot replayed under harness rules.
+  for (const id of ENCOUNTER_ORDER) {
+    const e = ENCOUNTERS[id];
+    const l = beatLimitFor(e);
+    assert.deepEqual(compareRunAgainstBaselines(e, player.outcome).baselines,
+      evaluatePoliciesOnEncounter(e, l, { capBeat: l, stopOnBreach: true }), id);
   }
 });
 

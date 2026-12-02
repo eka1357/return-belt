@@ -76,7 +76,7 @@ export class WorkshopRenderer {
     }, this.scrapGroup).textContent = 'SCRAP';
     el('text', {
       x: 33, y: 226, 'text-anchor': 'middle', fill: '#f87171',
-      'font-size': 8.5, 'font-weight': 700,
+      'font-size': 8.5, 'font-weight': 700, class: 'harness-label',
     }, this.scrapGroup).textContent = '< 0';
     this.scrapGlow = el('polygon', {
       points: '10,164 56,164 50,234 16,234',
@@ -123,7 +123,7 @@ export class WorkshopRenderer {
       el('text', {
         x: cx, y: BELT_Y + 38, 'text-anchor': 'middle',
         fill: c === 3 ? '#fcd34d' : c === 6 ? '#6ee7b7' : '#cbd5e1',
-        'font-size': 12, 'font-weight': 800,
+        'font-size': 12, 'font-weight': 800, class: 'harness-label',
       }, this.svg).textContent = String(c);
     }
 
@@ -146,7 +146,7 @@ export class WorkshopRenderer {
     }, this.loaderGroup);
     el('text', {
       x: LOADER_X, y: 31, 'text-anchor': 'middle', fill: '#94a3b8',
-      'font-size': 9.5, 'font-weight': 800, 'letter-spacing': 0.7,
+      'font-size': 9.5, 'font-weight': 800, 'letter-spacing': 0.7, class: 'harness-label',
     }, this.loaderGroup).textContent = 'LOADER 0';
     // Chute funnel down toward cell 0
     el('polygon', {
@@ -183,7 +183,7 @@ export class WorkshopRenderer {
     }, this.riveterGroup).textContent = 'RIVETER';
     el('text', {
       x: RIVETER_X, y: 44, 'text-anchor': 'middle', fill: '#fbbf24',
-      'font-size': 9, 'font-weight': 800,
+      'font-size': 9, 'font-weight': 800, class: 'harness-label',
     }, this.riveterGroup).textContent = 'CELL 3 (1 DMG)';
     // Piston shaft + hammer head
     this.pistonGroup = el('g', {}, this.riveterGroup);
@@ -216,7 +216,7 @@ export class WorkshopRenderer {
     }, this.workshopGroup);
     el('text', {
       x: GATE_X + 17, y: 86, 'text-anchor': 'middle', fill: '#94a3b8',
-      'font-size': 9, 'font-weight': 800,
+      'font-size': 9, 'font-weight': 800, class: 'harness-label',
     }, this.workshopGroup).textContent = 'GATE 6';
 
     // Brass Till (lower right, beside cell 6)

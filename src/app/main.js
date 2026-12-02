@@ -133,6 +133,8 @@ function updateTopBar() {
   const isPlaytest = appState.appMode === 'playtest';
   modePills.classList.toggle('hidden', isPlaytest);
   playtestBadge.classList.toggle('hidden', !isPlaytest);
+  // The real game has no cell numbers or harness readouts; playtesters don't see them.
+  document.body.classList.toggle('mode-playtest', isPlaytest);
   labBtn.classList.toggle('hidden', isPlaytest);
 
   if (isPlaytest) {
