@@ -21,7 +21,7 @@ workshop door at `doorCell` (6).
 every item on the belt moves exactly one cell in the belt's direction for that
 beat. `beatMs` (1200) and `testBeatMs` (900) are presentation timings; the
 engine has no clock.
-[`[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`]
+[`[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule`]
 
 **R3. Direction.** The belt runs forward (toward the door) on every beat that is
 not a backward beat of a pulse.
@@ -129,7 +129,7 @@ still waiting to board counts as not killed, so `workshopSafe` is false while
 one is pending. The bolt total counts bolts on the belt at the start, legacy
 `loads`, and bolt wave entries. `finished` and `endReason` are the only fields
 added to the prototype's outcome; every other field is unchanged.
-[`[outcome] bolts that arrive as wave entries count toward the bolt total: banking the only bolt wins, scrapping it loses`, `[R14] a shift still in progress is never a win, even with a raider still scheduled to board`, `[R14] a bolt saved by the chute net counts as banked: a cleared shift whose only bolt the net saved is a win`, `[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`]
+[`[outcome] bolts that arrive as wave entries count toward the bolt total: banking the only bolt wins, scrapping it loses`, `[R14] a shift still in progress is never a win, even with a raider still scheduled to board`, `[R14] a bolt saved by the chute net counts as banked: a cleared shift whose only bolt the net saved is a win`, `[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule`]
 
 ## Order inside a beat
 
@@ -184,13 +184,13 @@ given to `createRun` is stored for seeded content.
 
 ## Prototype compatibility
 
-The six prototype encounters (A, B, EASY_A, EASY_B, U1, U2) start with items
+The eight harness encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) start with items
 already on the belt and have no cap. On them the engine gives exactly the same
 beat logs and outcomes as the prototype engine (frozen in
 `test/fixtures/engine-v1.js`) for every 10-beat tap schedule, in both modes,
 with and without `stopOnBreach`. `data/waves.json` holds a placeholder shift
 that reproduces fixture A beat for beat using only wave entries.
-[`[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule`, `[regression] single-tap winners and baseline bot results are unchanged for all six encounters`, `[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat`]
+[`[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule`, `[regression] single-tap winners and baseline bot results match the frozen engine on all eight encounters`, `[data] data/waves.json is valid and its placeholder shift reproduces fixture A beat for beat`]
 
 ## Config
 

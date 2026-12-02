@@ -64,10 +64,11 @@ body {
   background: var(--panel);
   color: var(--muted);
   border-radius: 8px;
-  padding: 6px 10px;
+  padding: 6px 8px;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .pill-btn.active {
@@ -93,8 +94,10 @@ body {
   color: #e2e8f0;
   background: #172235;
   border: 1px solid #334155;
-  padding: 5px 9px;
+  padding: 5px 8px;
   border-radius: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .seed-tag {
@@ -115,27 +118,57 @@ body {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
 }
 
 .beat-chip {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
-  min-width: 66px;
+  gap: 3px;
+  min-width: 108px;
+  padding: 4px 9px 5px;
+  border-radius: 9px;
+  background: #172235;
+  border: 1.5px solid #334155;
+  flex-shrink: 0;
+}
+
+.beat-chip.cap-short {
+  border-color: var(--amber);
+  background: #221a12;
+}
+
+.beat-chip.is-count-in {
+  border-color: var(--gold);
+  background: #211c11;
 }
 
 #beatText {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  color: #cbd5e1;
+  font-size: 16px;
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  color: #f8fafc;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.beat-cap {
+  font-size: 16px;
+  font-weight: 900;
+  color: #7dd3fc;
+}
+
+.beat-chip.cap-short .beat-cap {
+  color: var(--gold);
 }
 
 .beat-progress-track {
-  width: 64px;
-  height: 5px;
-  background: #1e293b;
+  width: 100%;
+  min-width: 88px;
+  height: 6px;
+  background: #0f172a;
   border-radius: 99px;
   overflow: hidden;
 }
@@ -147,18 +180,71 @@ body {
   transition: none;
 }
 
+.beat-chip.is-count-in .beat-progress-fill,
+.beat-chip.cap-short .beat-progress-fill {
+  background: var(--gold);
+}
+
 .stage-wrap {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 16px;
+}
+
+.count-in-banner {
+  height: 58px;
+  padding: 0 26px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #1d2d44 0%, #131f31 100%);
+  border: 2.5px solid var(--gold);
+  box-shadow: 0 8px 24px rgba(251, 191, 36, 0.22);
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 12px;
+  transition: opacity 0.12s ease;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.count-in-banner.armed {
+  border-color: #fb923c;
+  background: linear-gradient(180deg, #4a1d0b 0%, #2b1107 100%);
+  box-shadow: 0 8px 24px rgba(251, 146, 60, 0.28);
+}
+
+.count-in-banner.is-hidden {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.count-in-word {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #f8fafc;
+}
+
+.count-in-num {
+  font-size: 36px;
+  line-height: 1;
+  font-weight: 900;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.count-in-banner.armed .count-in-num {
+  color: #fed7aa;
 }
 
 .workshop-svg {
   width: 100%;
-  height: 100%;
-  max-height: 100%;
+  height: auto;
+  max-height: calc(100% - 74px);
   aspect-ratio: 440 / 270;
   display: block;
 }
@@ -306,9 +392,10 @@ body {
 }
 
 .rev-main {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 900;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
+  white-space: nowrap;
 }
 
 .rev-sub {

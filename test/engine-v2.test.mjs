@@ -10,7 +10,7 @@ import * as v1 from './fixtures/engine-v1.js';
 import { cloneSnapshot, createInitialState, evaluateOutcome, getNextLoadInfo, runSchedule, stepBeat } from '../src/sim/engine.js';
 import { DEFAULT_CONFIG, resolveConfig } from '../src/sim/config.js';
 import { validateWaves } from '../src/sim/waves.js';
-import { ENCOUNTERS, ENCOUNTER_ORDER } from '../src/sim/encounters.js';
+import { ENCOUNTERS, ENCOUNTER_ORDER, beatLimitFor } from '../src/sim/encounters.js';
 import { evaluatePoliciesOnEncounter, findWinningSingleTapBeats } from '../src/sim/policies.js';
 import * as api from '../src/sim/api.js';
 
@@ -41,7 +41,7 @@ const noTaps = () => false;
 
 // ---------- regression ----------
 
-test('[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engine results for every 10-beat schedule', () => {
+test('[regression] all eight encounters (A, B, EASY_A, EASY_B, U1, U2, U3, U4) give exactly the prototype engine results for every 10-beat schedule', () => {
   const beats = 10;
   let runs = 0;
   for (const mode of ['committed', 'free_toggle']) {
@@ -68,13 +68,25 @@ test('[regression] A, B, EASY_A, EASY_B, U1, U2 give exactly the prototype engin
       }
     }
   }
-  assert.equal(runs, 2 * 2 * 6 * 1024);
+  assert.deepEqual(ENCOUNTER_ORDER, ['A', 'B', 'EASY_A', 'EASY_B', 'U1', 'U2', 'U3', 'U4']);
+  assert.equal(runs, 2 * 2 * 8 * 1024);
 });
 
-test('[regression] single-tap winners and baseline bot results are unchanged for all six encounters', () => {
+test('[regression] single-tap winners and baseline bot results match the frozen engine on all eight encounters', () => {
+  assert.equal(ENCOUNTER_ORDER.length, 8);
   for (const id of ENCOUNTER_ORDER) {
     const enc = ENCOUNTERS[id];
-    assert.deepEqual(findWinningSingleTapBeats(enc), enc.expectedWinningSingleBeats, id);
+    // Both engines get the same beat budget: the encounter's own limit (U3 and
+    // U4: 10), otherwise the harness default (20), as the policies use.
+    const budget = beatLimitFor(enc);
+    const winners = findWinningSingleTapBeats(enc);
+    // U3 and U4 need two taps (winningSchedule); their expectedWinningSingleBeats
+    // is the first tap of that pair, and no single tap wins (as in sim.test.mjs).
+    assert.deepEqual(winners, enc.winningSchedule ? [] : enc.expectedWinningSingleBeats, id);
+    const frozenWinners = [1, 2, 3, 4, 5, 6].filter(
+      (beat) => v1.runSchedule(enc, (_, b) => b === beat, { maxBeats: budget }).outcome.win,
+    );
+    assert.deepEqual(winners, frozenWinners, `${id} single-tap winners, new vs frozen engine`);
     const now = evaluatePoliciesOnEncounter(enc);
     for (const [policyId, res] of Object.entries(now)) {
       const before = v1.runSchedule(enc, (s, b) => {
@@ -88,7 +100,7 @@ test('[regression] single-tap winners and baseline bot results are unchanged for
           last_safe_raider: (st) => st.phase === 'ready' && st.raiders.some((r) => r.status === 'alive' && r.pos === 5),
         };
         return fns[policyId](s, b);
-      }, { maxBeats: 16 }).outcome;
+      }, { maxBeats: budget }).outcome;
       assert.equal(res.win, before.win, `${id} ${policyId} win`);
       assert.equal(res.banks, before.banks, `${id} ${policyId} banks`);
       assert.equal(res.breaches, before.breaches, `${id} ${policyId} breaches`);
