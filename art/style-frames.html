@@ -240,7 +240,8 @@
       <section class="portrait-grid">
         <!-- =================================================================
              FRAME 1: GAMEPLAY AT THE DECISION MOMENT (390x844)
-             Layout: Top bar 10% (84px) · Belt stage 55% (464px) · Lever strip 10% (84px) · Reverse button 25% (212px)
+             Safe areas: Top 59px (0..59) & Bottom 34px (810..844) background only -> 751px usable band
+             Layout inside safe area: Top bar (59..118) · Belt stage (126..552, 426px) · Lever strip (560..638) · Reverse button (648..806)
              ================================================================= -->
         <article class="frame-card" data-frame="gameplay">
           <div class="frame-meta">
@@ -263,19 +264,19 @@
                   <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#222C40" stroke-width="1" />
                 </pattern>
                 <clipPath id="g1-belt-clip">
-                  <rect x="44" y="346" width="292" height="44" rx="10" />
+                  <rect x="44" y="370" width="292" height="44" rx="10" />
                 </clipPath>
               </defs>
 
-              <!-- Full Slate Backdrop -->
+              <!-- Full Slate Backdrop (bottom 34px safe area 810..844 is background only) -->
               <rect width="390" height="844" fill="#1A2130" />
 
-              <!-- ==================== TOP BAR (0..84 = 10%) ==================== -->
-              <rect x="0" y="0" width="390" height="84" fill="#141A26" />
-              <line x1="0" y1="84" x2="390" y2="84" stroke="#0E131D" stroke-width="3" />
+              <!-- ==================== TOP BAR (0..59 safe background, pills 63..111) ==================== -->
+              <rect x="0" y="0" width="390" height="118" fill="#141A26" />
+              <line x1="0" y1="118" x2="390" y2="118" stroke="#0E131D" stroke-width="3" />
 
               <!-- Hearts cluster (left): 2 full ember hearts + 1 cracked dark heart -->
-              <g transform="translate(14, 18)">
+              <g transform="translate(14, 63)">
                 <rect x="0" y="0" width="112" height="48" rx="12" fill="#253044" stroke="#0E131D" stroke-width="3" />
                 <rect x="3" y="3" width="106" height="7" rx="4" fill="#364662" opacity="0.65" />
                 <!-- Heart 1 (full) -->
@@ -296,7 +297,7 @@
               </g>
 
               <!-- Shift Pill (center): SHIFT 3/5 -->
-              <g transform="translate(136, 18)">
+              <g transform="translate(136, 63)">
                 <rect x="0" y="0" width="128" height="48" rx="12" fill="#253044" stroke="#0E131D" stroke-width="3" />
                 <rect x="3" y="3" width="122" height="7" rx="4" fill="#364662" opacity="0.65" />
                 <text x="64" y="18" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="900" letter-spacing="1.2">SHIFT</text>
@@ -304,7 +305,7 @@
               </g>
 
               <!-- Bolts Counter (right): Teal hexagon + count -->
-              <g transform="translate(274, 18)">
+              <g transform="translate(274, 63)">
                 <rect x="0" y="0" width="102" height="48" rx="12" fill="#253044" stroke="#0E131D" stroke-width="3" />
                 <rect x="3" y="3" width="96" height="7" rx="4" fill="#364662" opacity="0.65" />
                 <!-- Teal hex icon -->
@@ -316,34 +317,34 @@
                 <text x="67" y="32" text-anchor="middle" fill="#F3EBDD" font-size="22" font-weight="900">5</text>
               </g>
 
-              <!-- ==================== BELT STAGE (84..548 = 55%) ==================== -->
+              <!-- ==================== BELT STAGE (126..552 = 426px, 57% of safe area) ==================== -->
               <!-- Industrial Workshop Wall -->
-              <rect x="12" y="96" width="366" height="440" rx="20" fill="#1F283A" stroke="#0E131D" stroke-width="3.5" />
-              <rect x="16" y="100" width="358" height="432" rx="16" fill="url(#g1-wall-grid)" opacity="0.7" />
+              <rect x="12" y="126" width="366" height="426" rx="20" fill="#1F283A" stroke="#0E131D" stroke-width="3.5" />
+              <rect x="16" y="130" width="358" height="418" rx="16" fill="url(#g1-wall-grid)" opacity="0.7" />
 
               <!-- Subtle wall girder beams & rivets -->
-              <rect x="16" y="100" width="358" height="22" rx="10" fill="#253044" />
-              <line x1="16" y1="122" x2="374" y2="122" stroke="#0E131D" stroke-width="2.5" />
-              <circle cx="34" cy="111" r="3.5" fill="#1A2130" stroke="#394966" stroke-width="1.2" />
-              <circle cx="195" cy="111" r="3.5" fill="#1A2130" stroke="#394966" stroke-width="1.2" />
-              <circle cx="356" cy="111" r="3.5" fill="#1A2130" stroke="#394966" stroke-width="1.2" />
+              <rect x="16" y="130" width="358" height="20" rx="10" fill="#253044" />
+              <line x1="16" y1="150" x2="374" y2="150" stroke="#0E131D" stroke-width="2.5" />
+              <circle cx="34" cy="140" r="3.5" fill="#1A2130" stroke="#394966" stroke-width="1.2" />
+              <circle cx="195" cy="140" r="3.5" fill="#1A2130" stroke="#394966" stroke-width="1.2" />
+              <circle cx="356" cy="140" r="3.5" fill="#1A2130" stroke="#394966" stroke-width="1.2" />
 
               <!-- Lower workshop floor deck -->
-              <rect x="16" y="424" width="358" height="108" rx="14" fill="#151B28" />
-              <line x1="16" y1="424" x2="374" y2="424" stroke="#0E131D" stroke-width="3" />
+              <rect x="16" y="448" width="358" height="100" rx="14" fill="#151B28" />
+              <line x1="16" y1="448" x2="374" y2="448" stroke="#0E131D" stroke-width="3" />
               <!-- Floor deck support legs under belt -->
-              <rect x="82" y="408" width="18" height="58" rx="4" fill="#253044" stroke="#0E131D" stroke-width="3" />
-              <rect x="186" y="408" width="18" height="58" rx="4" fill="#253044" stroke="#0E131D" stroke-width="3" />
-              <rect x="290" y="408" width="18" height="58" rx="4" fill="#253044" stroke="#0E131D" stroke-width="3" />
+              <rect x="82" y="432" width="18" height="56" rx="4" fill="#253044" stroke="#0E131D" stroke-width="3" />
+              <rect x="186" y="432" width="18" height="56" rx="4" fill="#253044" stroke="#0E131D" stroke-width="3" />
+              <rect x="290" y="432" width="18" height="56" rx="4" fill="#253044" stroke="#0E131D" stroke-width="3" />
 
               <!-- Warm spotlight cone behind Riveter (centered on Cell 3, x=190.5) -->
-              <polygon points="154,122 227,122 232,348 149,348" fill="#E0A33A" opacity="0.06" />
+              <polygon points="154,150 227,150 232,372 149,372" fill="#E0A33A" opacity="0.06" />
 
               <!-- Armed Warning Glow Aura around Scrap Zone (Cells 0 & 1) -->
-              <rect x="44" y="294" width="88" height="122" rx="14" fill="#E5553B" opacity="0.14" stroke="#E0A33A" stroke-width="2.5" stroke-dasharray="7 5" />
+              <rect x="44" y="318" width="88" height="122" rx="14" fill="#E5553B" opacity="0.14" stroke="#E0A33A" stroke-width="2.5" stroke-dasharray="7 5" />
 
               <!-- ==================== LOADER HOPPER (Above Cell 0, x=67) ==================== -->
-              <g id="g1-loader" transform="translate(22, 134)">
+              <g id="g1-loader" transform="translate(22, 158)">
                 <!-- Hopper Funnel -->
                 <polygon points="24,114 66,114 58,154 32,154" fill="#1B2434" stroke="#0E131D" stroke-width="3" stroke-linejoin="round" />
                 <!-- Main Hopper Body -->
@@ -370,7 +371,7 @@
               </g>
 
               <!-- ==================== RIVETER PRESS (Centered strictly over Cell 3, x=190.5) ==================== -->
-              <g id="g1-riveter" transform="translate(144.5, 128)">
+              <g id="g1-riveter" transform="translate(144.5, 152)">
                 <!-- Guide rails (tight within cell 3 footprint) -->
                 <rect x="29" y="74" width="8" height="48" fill="#32405A" stroke="#0E131D" stroke-width="2.8" />
                 <rect x="55" y="74" width="8" height="48" fill="#32405A" stroke="#0E131D" stroke-width="2.8" />
@@ -399,7 +400,7 @@
               </g>
 
               <!-- ==================== WORKSHOP DOOR (Right of Cell 6, above belt) ==================== -->
-              <g id="g1-workshop" transform="translate(332, 174)">
+              <g id="g1-workshop" transform="translate(332, 198)">
                 <!-- Heavy Armored Workshop Wall & Gate -->
                 <rect x="0" y="0" width="44" height="168" rx="11" fill="#253044" stroke="#0E131D" stroke-width="3.5" />
                 <rect x="4" y="4" width="36" height="10" rx="4" fill="#364662" opacity="0.7" />
@@ -412,7 +413,7 @@
               </g>
 
               <!-- ==================== SCRAP CHUTE (Left of Cell 0) ==================== -->
-              <g id="g1-scrap" transform="translate(14, 344)">
+              <g id="g1-scrap" transform="translate(14, 368)">
                 <!-- Chute body -->
                 <polygon points="4,10 38,10 34,92 8,92" fill="#2B1519" stroke="#0E131D" stroke-width="3.5" stroke-linejoin="round" />
                 <!-- Ember pit inner glow -->
@@ -425,56 +426,56 @@
 
               <!-- ==================== 7-CELL CONVEYOR BELT (NO CELL NUMBERS!) ==================== -->
               <!-- Outer heavy steel conveyor housing (x=40..338, 7 cells x 41.7px each) -->
-              <rect x="40" y="342" width="300" height="58" rx="14" fill="#253044" stroke="#0E131D" stroke-width="3.5" />
+              <rect x="40" y="366" width="300" height="58" rx="14" fill="#253044" stroke="#0E131D" stroke-width="3.5" />
               <!-- Inner recessed belt channel -->
-              <rect x="46" y="348" width="288" height="42" rx="9" fill="#141A26" stroke="#0E131D" stroke-width="2.5" />
+              <rect x="46" y="372" width="288" height="42" rx="9" fill="#141A26" stroke="#0E131D" stroke-width="2.5" />
 
               <!-- 7 Cell Segments (Cells 0..6, width ~41.1px each: x=46, 87, 128, 169, 210, 251, 292) -->
               <!-- Cell 0: HAZARD STRIPED + Armed amber tint -->
-              <rect x="47" y="349" width="40" height="40" rx="6" fill="url(#g1-hazard)" opacity="0.92" />
-              <rect x="47" y="349" width="40" height="40" rx="6" fill="#E5553B" opacity="0.18" stroke="#E0A33A" stroke-width="2.2" />
+              <rect x="47" y="373" width="40" height="40" rx="6" fill="url(#g1-hazard)" opacity="0.92" />
+              <rect x="47" y="373" width="40" height="40" rx="6" fill="#E5553B" opacity="0.18" stroke="#E0A33A" stroke-width="2.2" />
               <!-- Cell 1: HAZARD STRIPED + Armed amber tint -->
-              <rect x="88" y="349" width="40" height="40" rx="4" fill="url(#g1-hazard)" opacity="0.92" />
-              <rect x="88" y="349" width="40" height="40" rx="4" fill="#E5553B" opacity="0.18" stroke="#E0A33A" stroke-width="2.2" />
+              <rect x="88" y="373" width="40" height="40" rx="4" fill="url(#g1-hazard)" opacity="0.92" />
+              <rect x="88" y="373" width="40" height="40" rx="4" fill="#E5553B" opacity="0.18" stroke="#E0A33A" stroke-width="2.2" />
               <!-- Cells 2..6 subtle slotted treads (no numbers!) -->
-              <rect x="130" y="350" width="39" height="38" rx="4" fill="#1D2638" />
-              <rect x="171" y="350" width="39" height="38" rx="4" fill="#232E44" stroke="#E0A33A" stroke-width="1.6" stroke-opacity="0.7" />
-              <rect x="212" y="350" width="39" height="38" rx="4" fill="#1D2638" />
-              <rect x="253" y="350" width="39" height="38" rx="4" fill="#1D2638" />
-              <rect x="294" y="350" width="39" height="38" rx="6" fill="#1A2C34" stroke="#2BB3A3" stroke-width="1.6" stroke-opacity="0.7" />
+              <rect x="130" y="374" width="39" height="38" rx="4" fill="#1D2638" />
+              <rect x="171" y="374" width="39" height="38" rx="4" fill="#232E44" stroke="#E0A33A" stroke-width="1.6" stroke-opacity="0.7" />
+              <rect x="212" y="374" width="39" height="38" rx="4" fill="#1D2638" />
+              <rect x="253" y="374" width="39" height="38" rx="4" fill="#1D2638" />
+              <rect x="294" y="374" width="39" height="38" rx="6" fill="#1A2C34" stroke="#2BB3A3" stroke-width="1.6" stroke-opacity="0.7" />
 
               <!-- Subtle cell divider seams -->
-              <line x1="87.5" y1="349" x2="87.5" y2="389" stroke="#0E131D" stroke-width="2.5" />
-              <line x1="128.5" y1="349" x2="128.5" y2="389" stroke="#0E131D" stroke-width="2.5" />
-              <line x1="170" y1="349" x2="170" y2="389" stroke="#0E131D" stroke-width="2.5" />
-              <line x1="211" y1="349" x2="211" y2="389" stroke="#0E131D" stroke-width="2.5" />
-              <line x1="252" y1="349" x2="252" y2="389" stroke="#0E131D" stroke-width="2.5" />
-              <line x1="293" y1="349" x2="293" y2="389" stroke="#0E131D" stroke-width="2.5" />
+              <line x1="87.5" y1="373" x2="87.5" y2="413" stroke="#0E131D" stroke-width="2.5" />
+              <line x1="128.5" y1="373" x2="128.5" y2="413" stroke="#0E131D" stroke-width="2.5" />
+              <line x1="170" y1="373" x2="170" y2="413" stroke="#0E131D" stroke-width="2.5" />
+              <line x1="211" y1="373" x2="211" y2="413" stroke="#0E131D" stroke-width="2.5" />
+              <line x1="252" y1="373" x2="252" y2="413" stroke="#0E131D" stroke-width="2.5" />
+              <line x1="293" y1="373" x2="293" y2="413" stroke="#0E131D" stroke-width="2.5" />
 
               <!-- Amber Reverse Preview Arrows on Belt (Armed feedback per spec/design.md!) -->
               <g clip-path="url(#g1-belt-clip)" stroke="#E0A33A" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
-                <path d="M 73,361 L 63,369 L 73,377" stroke="#F3EBDD" />
-                <path d="M 114,361 L 104,369 L 114,377" stroke="#F3EBDD" />
-                <path d="M 155,361 L 145,369 L 155,377" />
-                <path d="M 196,361 L 186,369 L 196,377" />
-                <path d="M 237,361 L 227,369 L 237,377" />
-                <path d="M 278,361 L 268,369 L 278,377" />
-                <path d="M 319,361 L 309,369 L 319,377" />
+                <path d="M 73,385 L 63,393 L 73,401" stroke="#F3EBDD" />
+                <path d="M 114,385 L 104,393 L 114,401" stroke="#F3EBDD" />
+                <path d="M 155,385 L 145,393 L 155,401" />
+                <path d="M 196,385 L 186,393 L 196,401" />
+                <path d="M 237,385 L 227,393 L 237,401" />
+                <path d="M 278,385 L 268,393 L 278,401" />
+                <path d="M 319,385 L 309,393 L 319,401" />
               </g>
 
               <!-- Belt Roller Wheels along bottom rail (visual rhythm, zero numbers) -->
               <g fill="#32405A" stroke="#0E131D" stroke-width="2.4">
-                <circle cx="67" cy="400" r="6" />
-                <circle cx="108" cy="400" r="6" />
-                <circle cx="149" cy="400" r="6" />
-                <circle cx="190" cy="400" r="6" fill="#E0A33A" />
-                <circle cx="231" cy="400" r="6" />
-                <circle cx="272" cy="400" r="6" />
-                <circle cx="313" cy="400" r="6" fill="#2BB3A3" />
+                <circle cx="67" cy="424" r="6" />
+                <circle cx="108" cy="424" r="6" />
+                <circle cx="149" cy="424" r="6" />
+                <circle cx="190" cy="424" r="6" fill="#E0A33A" />
+                <circle cx="231" cy="424" r="6" />
+                <circle cx="272" cy="424" r="6" />
+                <circle cx="313" cy="424" r="6" fill="#2BB3A3" />
               </g>
 
-              <!-- ==================== ENTITY 1: TEAL HEXAGON BOLT ON CELL 1 (x=108, y=334) ==================== -->
-              <g id="g1-bolt" transform="translate(108, 334)">
+              <!-- ==================== ENTITY 1: TEAL HEXAGON BOLT ON CELL 1 (x=108, y=358) ==================== -->
+              <g id="g1-bolt" transform="translate(108, 358)">
                 <!-- Contact shadow on belt -->
                 <ellipse cx="0" cy="18" rx="18" ry="5" fill="#0E131D" opacity="0.65" />
                 <!-- Danger alert halo ring (scrap-zone warning!) -->
@@ -495,8 +496,8 @@
                 </g>
               </g>
 
-              <!-- ==================== ENTITY 2: 2-HP RAIDER ONE CELL PAST RIVETER (Cell 4, x=231, y=322) ==================== -->
-              <g id="g1-raider" transform="translate(231, 326)">
+              <!-- ==================== ENTITY 2: 2-HP RAIDER ONE CELL PAST RIVETER (Cell 4, x=231, y=350) ==================== -->
+              <g id="g1-raider" transform="translate(231, 350)">
                 <!-- Contact shadow -->
                 <ellipse cx="0" cy="24" rx="24" ry="6" fill="#0E131D" opacity="0.7" />
                 <!-- Armored Treads -->
@@ -520,7 +521,7 @@
                 <!-- Rivet Bolts on armor -->
                 <circle cx="-15" cy="1" r="2.2" fill="#0E131D" />
 
-                <!-- 2-HP Pips mounted above raider (compact within Cell 4: x=-20..+20 -> global 212..252, clear gap to Riveter at 209.5) -->
+                <!-- 2-HP Pips mounted above raider (compact within Cell 4: x=-20..+20 -> global 211..251, clear gap to Riveter at 209.5) -->
                 <g transform="translate(0, -34)">
                   <rect x="-20" y="-8" width="40" height="16" rx="6.5" fill="#141A26" stroke="#0E131D" stroke-width="2.6" />
                   <!-- Pip 1 (Filled) -->
@@ -533,13 +534,13 @@
               </g>
 
               <!-- SCRAP Badge Pill (12px bone on solid ember fill, rendered above belt/chute cleanly) -->
-              <g transform="translate(18, 434)">
+              <g transform="translate(18, 458)">
                 <rect x="0" y="0" width="60" height="26" rx="8" fill="#E5553B" stroke="#0E131D" stroke-width="2.8" />
                 <text x="30" y="17.5" text-anchor="middle" fill="#F3EBDD" font-size="12" font-weight="900" letter-spacing="0.6">SCRAP</text>
               </g>
 
               <!-- TILL Box (rendered below conveyor end cap with full clearance and 12px unclipped label) -->
-              <g id="g1-till" transform="translate(316, 408)">
+              <g id="g1-till" transform="translate(316, 432)">
                 <rect x="0" y="0" width="58" height="72" rx="12" fill="#187A6F" stroke="#0E131D" stroke-width="3.2" />
                 <rect x="4" y="4" width="50" height="9" rx="4" fill="#2BB3A3" />
                 <text x="29" y="27" text-anchor="middle" fill="#F3EBDD" font-size="12" font-weight="900" letter-spacing="0.8">TILL</text>
@@ -551,63 +552,63 @@
               </g>
 
               <!-- Belt Armed Direction Banner (lower deck) -->
-              <g transform="translate(86, 486)">
-                <rect x="0" y="0" width="218" height="38" rx="12" fill="#2D2215" stroke="#E0A33A" stroke-width="3" />
-                <path d="M 26,12 L 17,19 L 26,26 M 38,12 L 29,19 L 38,26" fill="none" stroke="#E0A33A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
-                <text x="122" y="24" text-anchor="middle" fill="#F3EBDD" font-size="14" font-weight="900" letter-spacing="1.2">ARMED · REVERSE</text>
+              <g transform="translate(86, 505)">
+                <rect x="0" y="0" width="218" height="36" rx="11" fill="#2D2215" stroke="#E0A33A" stroke-width="3" />
+                <path d="M 26,11 L 17,18 L 26,25 M 38,11 L 29,18 L 38,25" fill="none" stroke="#E0A33A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                <text x="122" y="23" text-anchor="middle" fill="#F3EBDD" font-size="14" font-weight="900" letter-spacing="1.2">ARMED · REVERSE</text>
               </g>
 
-              <!-- ==================== LEVER STRIP (548..632 = 10%) ==================== -->
-              <g transform="translate(12, 548)">
-                <rect x="0" y="0" width="366" height="80" rx="16" fill="#253044" stroke="#0E131D" stroke-width="3.5" />
+              <!-- ==================== LEVER STRIP (560..638) ==================== -->
+              <g transform="translate(12, 560)">
+                <rect x="0" y="0" width="366" height="78" rx="16" fill="#253044" stroke="#0E131D" stroke-width="3.5" />
                 <rect x="4" y="4" width="358" height="8" rx="4" fill="#32405A" opacity="0.6" />
                 <!-- Top row: State word badge + Beat progress -->
-                <rect x="10" y="10" width="104" height="24" rx="7" fill="#E0A33A" stroke="#0E131D" stroke-width="2.4" />
-                <text x="62" y="26.5" text-anchor="middle" fill="#0E131D" font-size="13" font-weight="900" letter-spacing="0.9">ARMED</text>
+                <rect x="10" y="9" width="104" height="24" rx="7" fill="#E0A33A" stroke="#0E131D" stroke-width="2.4" />
+                <text x="62" y="25.5" text-anchor="middle" fill="#0E131D" font-size="13" font-weight="900" letter-spacing="0.9">ARMED</text>
                 <!-- Next-beat progress bar -->
-                <text x="234" y="26.5" text-anchor="end" fill="#B4BECE" font-size="12" font-weight="800" letter-spacing="0.5">NEXT BEAT</text>
-                <rect x="242" y="16" width="114" height="12" rx="6" fill="#141A26" stroke="#0E131D" stroke-width="2.2" />
-                <rect x="244" y="18" width="76" height="8" rx="4" fill="#E0A33A" />
+                <text x="234" y="25.5" text-anchor="end" fill="#B4BECE" font-size="12" font-weight="800" letter-spacing="0.5">NEXT BEAT</text>
+                <rect x="242" y="15" width="114" height="12" rx="6" fill="#141A26" stroke="#0E131D" stroke-width="2.2" />
+                <rect x="244" y="17" width="76" height="8" rx="4" fill="#E0A33A" />
 
                 <!-- 4-beat pulse cycle segments: BACK · BACK · REARM · REARM (all >= 12px) -->
                 <!-- Seg 1: BACK (primed/armed glow!) -->
-                <rect x="10" y="42" width="82" height="28" rx="8" fill="#3A2B16" stroke="#E0A33A" stroke-width="2.6" />
-                <text x="51" y="60.5" text-anchor="middle" fill="#F5C969" font-size="12" font-weight="900">◀ BACK</text>
+                <rect x="10" y="40" width="82" height="28" rx="8" fill="#3A2B16" stroke="#E0A33A" stroke-width="2.6" />
+                <text x="51" y="58.5" text-anchor="middle" fill="#F5C969" font-size="12" font-weight="900">◀ BACK</text>
                 <!-- Seg 2: BACK -->
-                <rect x="98" y="42" width="82" height="28" rx="8" fill="#1A2130" stroke="#0E131D" stroke-width="2.4" />
-                <text x="139" y="60.5" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="800">◀ BACK</text>
+                <rect x="98" y="40" width="82" height="28" rx="8" fill="#1A2130" stroke="#0E131D" stroke-width="2.4" />
+                <text x="139" y="58.5" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="800">◀ BACK</text>
                 <!-- Seg 3: REARM -->
-                <rect x="186" y="42" width="82" height="28" rx="8" fill="#1A2130" stroke="#0E131D" stroke-width="2.4" />
-                <text x="227" y="60.5" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="800">REARM ▶</text>
+                <rect x="186" y="40" width="82" height="28" rx="8" fill="#1A2130" stroke="#0E131D" stroke-width="2.4" />
+                <text x="227" y="58.5" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="800">REARM ▶</text>
                 <!-- Seg 4: REARM -->
-                <rect x="274" y="42" width="82" height="28" rx="8" fill="#1A2130" stroke="#0E131D" stroke-width="2.4" />
-                <text x="315" y="60.5" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="800">REARM ▶</text>
+                <rect x="274" y="40" width="82" height="28" rx="8" fill="#1A2130" stroke="#0E131D" stroke-width="2.4" />
+                <text x="315" y="58.5" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="800">REARM ▶</text>
               </g>
 
-              <!-- ==================== REVERSE LEVER BUTTON (632..844 = 25%) ==================== -->
-              <g transform="translate(12, 638)">
+              <!-- ==================== REVERSE LEVER BUTTON (648..806; bottom 34px 810..844 kept clear) ==================== -->
+              <g transform="translate(12, 648)">
                 <!-- Recessed lever housing well -->
-                <rect x="0" y="0" width="366" height="192" rx="26" fill="#111622" stroke="#0E131D" stroke-width="3.5" />
+                <rect x="0" y="0" width="366" height="158" rx="24" fill="#111622" stroke="#0E131D" stroke-width="3.5" />
                 <!-- Chunky 3D lip shadow -->
-                <rect x="10" y="20" width="346" height="162" rx="20" fill="#8C590F" stroke="#0E131D" stroke-width="3.5" />
-                <!-- Main Armed Brass Button Face (pressed slightly down into latch) -->
-                <rect x="10" y="12" width="346" height="156" rx="20" fill="#E0A33A" stroke="#0E131D" stroke-width="3.5" />
+                <rect x="10" y="18" width="346" height="130" rx="18" fill="#8C590F" stroke="#0E131D" stroke-width="3.5" />
+                <!-- Main Armed Brass Button Face (126px tall thumb target inside safe area) -->
+                <rect x="10" y="10" width="346" height="126" rx="18" fill="#E0A33A" stroke="#0E131D" stroke-width="3.5" />
                 <!-- Specular top bevel -->
-                <rect x="16" y="18" width="334" height="18" rx="10" fill="#F5C969" opacity="0.65" />
+                <rect x="16" y="15" width="334" height="14" rx="7" fill="#F5C969" opacity="0.65" />
                 <!-- Side mechanical latch notches -->
-                <rect x="22" y="70" width="10" height="40" rx="5" fill="#A97018" stroke="#0E131D" stroke-width="2.4" />
-                <rect x="334" y="70" width="10" height="40" rx="5" fill="#A97018" stroke="#0E131D" stroke-width="2.4" />
+                <rect x="22" y="54" width="10" height="36" rx="5" fill="#A97018" stroke="#0E131D" stroke-width="2.4" />
+                <rect x="334" y="54" width="10" height="36" rx="5" fill="#A97018" stroke="#0E131D" stroke-width="2.4" />
 
                 <!-- Bold Double-Chevron Icon + ARMED label -->
-                <g transform="translate(76, 86)" stroke="#0E131D" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none">
-                  <path d="M 16,-18 L -4,0 L 16,18" />
-                  <path d="M 38,-18 L 18,0 L 38,18" />
+                <g transform="translate(76, 66)" stroke="#0E131D" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+                  <path d="M 16,-16 L -4,0 L 16,16" />
+                  <path d="M 38,-16 L 18,0 L 38,16" />
                 </g>
-                <text x="218" y="99" text-anchor="middle" fill="#0E131D" font-size="38" font-weight="900" letter-spacing="1.8">ARMED</text>
+                <text x="218" y="78" text-anchor="middle" fill="#0E131D" font-size="36" font-weight="900" letter-spacing="1.8">ARMED</text>
 
                 <!-- Subline pill -->
-                <rect x="78" y="120" width="210" height="30" rx="9" fill="#1A2130" stroke="#0E131D" stroke-width="2.5" />
-                <text x="183" y="140" text-anchor="middle" fill="#F3EBDD" font-size="13.5" font-weight="900" letter-spacing="1.1">REVERSES NEXT BEAT</text>
+                <rect x="78" y="96" width="210" height="28" rx="8" fill="#1A2130" stroke="#0E131D" stroke-width="2.5" />
+                <text x="183" y="115" text-anchor="middle" fill="#F3EBDD" font-size="13.5" font-weight="900" letter-spacing="1.1">REVERSES NEXT BEAT</text>
               </g>
             </svg>
           </div>
@@ -632,15 +633,15 @@
                 </pattern>
               </defs>
 
-              <!-- Slate Background -->
+              <!-- Slate Background (bottom 34px safe area 810..844 is background only) -->
               <rect width="390" height="844" fill="#1A2130" />
 
-              <!-- ==================== TOP BAR (0..84) ==================== -->
-              <rect x="0" y="0" width="390" height="84" fill="#141A26" />
-              <line x1="0" y1="84" x2="390" y2="84" stroke="#0E131D" stroke-width="3" />
+              <!-- ==================== TOP BAR (0..59 safe background, pills 63..111) ==================== -->
+              <rect x="0" y="0" width="390" height="118" fill="#141A26" />
+              <line x1="0" y1="118" x2="390" y2="118" stroke="#0E131D" stroke-width="3" />
 
               <!-- 4 Heart Slots (first Door Plate already bought: 3 full + 1 cracked hollow) -->
-              <g transform="translate(12, 18)">
+              <g transform="translate(12, 63)">
                 <rect x="0" y="0" width="132" height="48" rx="12" fill="#253044" stroke="#0E131D" stroke-width="3" />
                 <rect x="3" y="3" width="126" height="7" rx="4" fill="#364662" opacity="0.65" />
                 <g transform="translate(21, 25)">
@@ -659,14 +660,14 @@
               </g>
 
               <!-- Shop Title Badge (all text >= 12px) -->
-              <g transform="translate(152, 18)">
+              <g transform="translate(152, 63)">
                 <rect x="0" y="0" width="128" height="48" rx="12" fill="#253044" stroke="#E0A33A" stroke-width="2.8" />
                 <text x="64" y="19" text-anchor="middle" fill="#E0A33A" font-size="12" font-weight="900" letter-spacing="1.1">WORKSHOP</text>
                 <text x="64" y="38" text-anchor="middle" fill="#F3EBDD" font-size="14" font-weight="900">AFTER SHIFT 2</text>
               </g>
 
               <!-- Wallet: 8 Teal Bolts -->
-              <g transform="translate(288, 18)">
+              <g transform="translate(288, 63)">
                 <rect x="0" y="0" width="90" height="48" rx="12" fill="#187A6F" stroke="#0E131D" stroke-width="3" />
                 <rect x="3" y="3" width="84" height="7" rx="4" fill="#5DE0D0" opacity="0.4" />
                 <g transform="translate(24, 24)">
@@ -676,114 +677,114 @@
                 <text x="62" y="32" text-anchor="middle" fill="#F3EBDD" font-size="23" font-weight="900">8</text>
               </g>
 
-              <!-- ==================== BELT PREVIEW WITH GLOWING RIVETER SLOTS (96..324) ==================== -->
-              <g transform="translate(12, 96)">
-                <rect x="0" y="0" width="366" height="226" rx="18" fill="#1F283A" stroke="#2BB3A3" stroke-width="3.2" />
-                <rect x="4" y="156" width="358" height="66" rx="14" fill="#151B28" />
+              <!-- ==================== BELT PREVIEW WITH GLOWING RIVETER SLOTS (126..330) ==================== -->
+              <g transform="translate(12, 126)">
+                <rect x="0" y="0" width="366" height="204" rx="18" fill="#1F283A" stroke="#2BB3A3" stroke-width="3.2" />
+                <rect x="4" y="140" width="358" height="60" rx="14" fill="#151B28" />
 
                 <!-- Placement header pill (12px) -->
-                <rect x="52" y="12" width="262" height="28" rx="9" fill="#141A26" stroke="#5DE0D0" stroke-width="2.4" />
-                <text x="183" y="30.5" text-anchor="middle" fill="#5DE0D0" font-size="12" font-weight="900" letter-spacing="0.9">RIVETER SLOTS · TAP TO PLACE</text>
+                <rect x="52" y="9" width="262" height="26" rx="9" fill="#141A26" stroke="#5DE0D0" stroke-width="2.4" />
+                <text x="183" y="26.5" text-anchor="middle" fill="#5DE0D0" font-size="12" font-weight="900" letter-spacing="0.9">RIVETER SLOTS · TAP TO PLACE</text>
 
                 <!-- Mini Loader (Cell 0, x=57) -->
-                <rect x="38" y="48" width="38" height="44" rx="8" fill="#253044" stroke="#0E131D" stroke-width="2.8" />
-                <polygon points="48,92 66,92 62,112 52,112" fill="#1B2434" stroke="#0E131D" stroke-width="2.4" />
+                <rect x="38" y="42" width="38" height="40" rx="8" fill="#253044" stroke="#0E131D" stroke-width="2.8" />
+                <polygon points="48,82 66,82 62,100 52,100" fill="#1B2434" stroke="#0E131D" stroke-width="2.4" />
 
                 <!-- Existing Riveter Press (Cell 3, x=181) -->
-                <rect x="175" y="92" width="12" height="30" fill="#9BA8BC" stroke="#0E131D" stroke-width="2.6" />
-                <rect x="155" y="48" width="52" height="46" rx="10" fill="#253044" stroke="#0E131D" stroke-width="3" />
-                <rect x="161" y="54" width="40" height="16" rx="5" fill="#E0A33A" stroke="#0E131D" stroke-width="2.2" />
-                <rect x="163" y="118" width="36" height="14" rx="5" fill="#E0A33A" stroke="#0E131D" stroke-width="2.8" />
+                <rect x="175" y="84" width="12" height="26" fill="#9BA8BC" stroke="#0E131D" stroke-width="2.6" />
+                <rect x="155" y="42" width="52" height="42" rx="10" fill="#253044" stroke="#0E131D" stroke-width="3" />
+                <rect x="161" y="48" width="40" height="14" rx="5" fill="#E0A33A" stroke="#0E131D" stroke-width="2.2" />
+                <rect x="163" y="106" width="36" height="14" rx="5" fill="#E0A33A" stroke="#0E131D" stroke-width="2.8" />
 
                 <!-- Mini Workshop Gate (Right) -->
-                <rect x="328" y="64" width="28" height="122" rx="8" fill="#253044" stroke="#0E131D" stroke-width="3" />
-                <rect x="334" y="78" width="16" height="62" rx="4" fill="#1A2130" stroke="#0E131D" stroke-width="2" />
+                <rect x="328" y="56" width="28" height="114" rx="8" fill="#253044" stroke="#0E131D" stroke-width="3" />
+                <rect x="334" y="68" width="16" height="58" rx="4" fill="#1A2130" stroke="#0E131D" stroke-width="2" />
 
                 <!-- Mini Scrap Chute (Left) -->
-                <polygon points="10,148 34,148 30,204 14,204" fill="#2B1519" stroke="#0E131D" stroke-width="2.8" />
-                <rect x="8" y="144" width="28" height="8" rx="3" fill="#E5553B" stroke="#0E131D" stroke-width="2.2" />
+                <polygon points="10,134 34,134 30,186 14,186" fill="#2B1519" stroke="#0E131D" stroke-width="2.8" />
+                <rect x="8" y="130" width="28" height="8" rx="3" fill="#E5553B" stroke="#0E131D" stroke-width="2.2" />
 
                 <!-- 7-Cell Belt (x=34..326) -->
-                <rect x="32" y="146" width="296" height="44" rx="11" fill="#253044" stroke="#0E131D" stroke-width="3.2" />
-                <rect x="36" y="150" width="288" height="34" rx="8" fill="#141A26" stroke="#0E131D" stroke-width="2.2" />
+                <rect x="32" y="132" width="296" height="44" rx="11" fill="#253044" stroke="#0E131D" stroke-width="3.2" />
+                <rect x="36" y="136" width="288" height="34" rx="8" fill="#141A26" stroke="#0E131D" stroke-width="2.2" />
 
                 <!-- Cells 0 & 1 hazard stripes -->
-                <rect x="37" y="151" width="40" height="32" rx="5" fill="url(#g2-hazard)" opacity="0.85" />
-                <rect x="78" y="151" width="40" height="32" rx="3" fill="url(#g2-hazard)" opacity="0.85" />
+                <rect x="37" y="137" width="40" height="32" rx="5" fill="url(#g2-hazard)" opacity="0.85" />
+                <rect x="78" y="137" width="40" height="32" rx="3" fill="url(#g2-hazard)" opacity="0.85" />
 
                 <!-- GLOWING LEGAL PLACEMENT CELLS: 1 (x=98), 2 (x=140), 4 (x=223), 5 (x=265) -->
-                <g transform="translate(98, 128)">
-                  <rect x="-18" y="-38" width="36" height="92" rx="10" fill="#2BB3A3" opacity="0.24" stroke="#5DE0D0" stroke-width="2.8" stroke-dasharray="6 4" />
+                <g transform="translate(98, 114)">
+                  <rect x="-18" y="-36" width="36" height="88" rx="10" fill="#2BB3A3" opacity="0.24" stroke="#5DE0D0" stroke-width="2.8" stroke-dasharray="6 4" />
                   <circle cx="0" cy="-14" r="13" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.6" />
                   <path d="M -6,-14 L 6,-14 M 0,-20 L 0,-8" stroke="#0E131D" stroke-width="3" stroke-linecap="round" />
-                  <path d="M -5,6 L 0,12 L 5,6" fill="none" stroke="#5DE0D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M -5,4 L 0,10 L 5,4" fill="none" stroke="#5DE0D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
                 </g>
-                <g transform="translate(140, 128)">
-                  <rect x="-18" y="-38" width="36" height="92" rx="10" fill="#2BB3A3" opacity="0.24" stroke="#5DE0D0" stroke-width="2.8" stroke-dasharray="6 4" />
+                <g transform="translate(140, 114)">
+                  <rect x="-18" y="-36" width="36" height="88" rx="10" fill="#2BB3A3" opacity="0.24" stroke="#5DE0D0" stroke-width="2.8" stroke-dasharray="6 4" />
                   <circle cx="0" cy="-14" r="13" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.6" />
                   <path d="M -6,-14 L 6,-14 M 0,-20 L 0,-8" stroke="#0E131D" stroke-width="3" stroke-linecap="round" />
-                  <path d="M -5,6 L 0,12 L 5,6" fill="none" stroke="#5DE0D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M -5,4 L 0,10 L 5,4" fill="none" stroke="#5DE0D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
                 </g>
-                <g transform="translate(223, 128)">
-                  <rect x="-18" y="-38" width="36" height="92" rx="10" fill="#2BB3A3" opacity="0.24" stroke="#5DE0D0" stroke-width="2.8" stroke-dasharray="6 4" />
+                <g transform="translate(223, 114)">
+                  <rect x="-18" y="-36" width="36" height="88" rx="10" fill="#2BB3A3" opacity="0.24" stroke="#5DE0D0" stroke-width="2.8" stroke-dasharray="6 4" />
                   <circle cx="0" cy="-14" r="13" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.6" />
                   <path d="M -6,-14 L 6,-14 M 0,-20 L 0,-8" stroke="#0E131D" stroke-width="3" stroke-linecap="round" />
-                  <path d="M -5,6 L 0,12 L 5,6" fill="none" stroke="#5DE0D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M -5,4 L 0,10 L 5,4" fill="none" stroke="#5DE0D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
                 </g>
-                <g transform="translate(265, 128)">
-                  <rect x="-18" y="-38" width="36" height="92" rx="10" fill="#2BB3A3" opacity="0.24" stroke="#5DE0D0" stroke-width="2.8" stroke-dasharray="6 4" />
+                <g transform="translate(265, 114)">
+                  <rect x="-18" y="-36" width="36" height="88" rx="10" fill="#2BB3A3" opacity="0.24" stroke="#5DE0D0" stroke-width="2.8" stroke-dasharray="6 4" />
                   <circle cx="0" cy="-14" r="13" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.6" />
                   <path d="M -6,-14 L 6,-14 M 0,-20 L 0,-8" stroke="#0E131D" stroke-width="3" stroke-linecap="round" />
-                  <path d="M -5,6 L 0,12 L 5,6" fill="none" stroke="#5DE0D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M -5,4 L 0,10 L 5,4" fill="none" stroke="#5DE0D0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
                 </g>
 
                 <!-- Cell dividers (no numbers) -->
                 <g stroke="#0E131D" stroke-width="2">
-                  <line x1="77.5" y1="150" x2="77.5" y2="184" />
-                  <line x1="119" y1="150" x2="119" y2="184" />
-                  <line x1="160.5" y1="150" x2="160.5" y2="184" />
-                  <line x1="202" y1="150" x2="202" y2="184" />
-                  <line x1="243.5" y1="150" x2="243.5" y2="184" />
-                  <line x1="285" y1="150" x2="285" y2="184" />
+                  <line x1="77.5" y1="136" x2="77.5" y2="170" />
+                  <line x1="119" y1="136" x2="119" y2="170" />
+                  <line x1="160.5" y1="136" x2="160.5" y2="170" />
+                  <line x1="202" y1="136" x2="202" y2="170" />
+                  <line x1="243.5" y1="136" x2="243.5" y2="170" />
+                  <line x1="285" y1="136" x2="285" y2="170" />
                 </g>
                 <!-- Forward arrows on non-slot cells -->
                 <g stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
-                  <path d="M 53,162 L 60,167 L 53,172" stroke="#0E131D" stroke-width="4.5" />
-                  <path d="M 53,162 L 60,167 L 53,172" stroke="#F3EBDD" />
-                  <path d="M 178,162 L 185,167 L 178,172" stroke="#2BB3A3" />
-                  <path d="M 302,162 L 309,167 L 302,172" stroke="#2BB3A3" />
+                  <path d="M 53,148 L 60,153 L 53,158" stroke="#0E131D" stroke-width="4.5" />
+                  <path d="M 53,148 L 60,153 L 53,158" stroke="#F3EBDD" />
+                  <path d="M 178,148 L 185,153 L 178,158" stroke="#2BB3A3" />
+                  <path d="M 302,148 L 309,153 L 302,158" stroke="#2BB3A3" />
                 </g>
               </g>
 
-              <!-- ==================== SHOP CARDS (336..732) ==================== -->
+              <!-- ==================== SHOP CARDS (340..712) ==================== -->
 
               <!-- CARD 1: SECOND RIVETER (8 bolts) — SELECTED & PLACING (Wallet = 8) -->
-              <g transform="translate(12, 336)">
-                <rect x="0" y="5" width="366" height="122" rx="18" fill="#0E131D" />
-                <rect x="0" y="0" width="366" height="122" rx="18" fill="#233742" stroke="#5DE0D0" stroke-width="3.8" />
+              <g transform="translate(12, 340)">
+                <rect x="0" y="5" width="366" height="116" rx="18" fill="#0E131D" />
+                <rect x="0" y="0" width="366" height="116" rx="18" fill="#233742" stroke="#5DE0D0" stroke-width="3.8" />
                 <rect x="4" y="4" width="358" height="9" rx="5" fill="#2BB3A3" opacity="0.35" />
                 <!-- Icon Box -->
-                <rect x="14" y="18" width="84" height="86" rx="14" fill="#141A26" stroke="#5DE0D0" stroke-width="2.8" />
+                <rect x="14" y="15" width="84" height="86" rx="14" fill="#141A26" stroke="#5DE0D0" stroke-width="2.8" />
                 <!-- Mini Second Riveter Silhouette (active bright brass) -->
-                <g transform="translate(56, 61)">
+                <g transform="translate(56, 58)">
                   <rect x="-18" y="-30" width="36" height="22" rx="6" fill="#32405A" stroke="#0E131D" stroke-width="2.6" />
                   <rect x="-14" y="-26" width="28" height="8" rx="3" fill="#E0A33A" />
                   <rect x="-5" y="-8" width="10" height="22" fill="#9BA8BC" stroke="#0E131D" stroke-width="2.4" />
                   <rect x="-18" y="12" width="36" height="12" rx="4" fill="#E0A33A" stroke="#0E131D" stroke-width="2.6" />
                 </g>
                 <!-- Selected Checkmark Badge on icon corner -->
-                <g transform="translate(86, 28)">
+                <g transform="translate(86, 25)">
                   <circle cx="0" cy="0" r="14" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.6" />
                   <path d="M -5,0 L -1,4 L 6,-4" fill="none" stroke="#0E131D" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
                 </g>
 
                 <!-- Card Text (clean margin before right button) -->
-                <text x="112" y="40" fill="#F3EBDD" font-size="19" font-weight="900">Second Riveter</text>
-                <text x="112" y="63" fill="#5DE0D0" font-size="13" font-weight="800">Tap a glowing slot</text>
-                <text x="112" y="82" fill="#B4BECE" font-size="13" font-weight="700">Hits raiders for 1 HP.</text>
+                <text x="112" y="38" fill="#F3EBDD" font-size="19" font-weight="900">Second Riveter</text>
+                <text x="112" y="61" fill="#5DE0D0" font-size="13" font-weight="800">Tap a glowing slot</text>
+                <text x="112" y="80" fill="#B4BECE" font-size="13" font-weight="700">Hits raiders for 1 HP.</text>
 
                 <!-- Selected / Placing CTA Pill (8 bolts) -->
-                <g transform="translate(274, 18)">
+                <g transform="translate(274, 15)">
                   <rect x="0" y="5" width="78" height="82" rx="14" fill="#8C590F" stroke="#0E131D" stroke-width="3" />
                   <rect x="0" y="0" width="78" height="82" rx="14" fill="#E0A33A" stroke="#0E131D" stroke-width="3" />
                   <rect x="4" y="4" width="70" height="10" rx="5" fill="#F5C969" opacity="0.7" />
@@ -797,14 +798,14 @@
               </g>
 
               <!-- CARD 2: CHUTE NET (5 bolts) — AFFORDABLE -->
-              <g transform="translate(12, 472)">
-                <rect x="0" y="5" width="366" height="122" rx="18" fill="#0E131D" />
-                <rect x="0" y="0" width="366" height="122" rx="18" fill="#253044" stroke="#0E131D" stroke-width="3.5" />
+              <g transform="translate(12, 468)">
+                <rect x="0" y="5" width="366" height="116" rx="18" fill="#0E131D" />
+                <rect x="0" y="0" width="366" height="116" rx="18" fill="#253044" stroke="#0E131D" stroke-width="3.5" />
                 <rect x="4" y="4" width="358" height="9" rx="5" fill="#364662" opacity="0.6" />
                 <!-- Icon Box -->
-                <rect x="14" y="18" width="84" height="86" rx="14" fill="#141A26" stroke="#2BB3A3" stroke-width="2.8" />
+                <rect x="14" y="15" width="84" height="86" rx="14" fill="#141A26" stroke="#2BB3A3" stroke-width="2.8" />
                 <!-- Chute Net catching a Teal Bolt silhouette -->
-                <g transform="translate(56, 61)">
+                <g transform="translate(56, 58)">
                   <path d="M -26,-2 L 26,-2 L 18,26 L -18,26 Z" fill="#187A6F" opacity="0.35" stroke="#2BB3A3" stroke-width="3" stroke-linejoin="round" />
                   <line x1="-12" y1="-2" x2="-8" y2="26" stroke="#2BB3A3" stroke-width="2" />
                   <line x1="0" y1="-2" x2="0" y2="26" stroke="#2BB3A3" stroke-width="2" />
@@ -817,12 +818,12 @@
                 </g>
 
                 <!-- Card Text -->
-                <text x="112" y="42" fill="#F3EBDD" font-size="19.5" font-weight="900">Chute Net</text>
-                <text x="112" y="64" fill="#B4BECE" font-size="13" font-weight="700">Catches 1st scrap bolt</text>
-                <text x="112" y="82" fill="#B4BECE" font-size="13" font-weight="700">and banks at shift end.</text>
+                <text x="112" y="39" fill="#F3EBDD" font-size="19.5" font-weight="900">Chute Net</text>
+                <text x="112" y="61" fill="#B4BECE" font-size="13" font-weight="700">Catches 1st scrap bolt</text>
+                <text x="112" y="80" fill="#B4BECE" font-size="13" font-weight="700">and banks at shift end.</text>
 
                 <!-- Buy Button (5 bolts) -->
-                <g transform="translate(274, 18)">
+                <g transform="translate(274, 15)">
                   <rect x="0" y="5" width="78" height="82" rx="14" fill="#125951" stroke="#0E131D" stroke-width="3" />
                   <rect x="0" y="0" width="78" height="82" rx="14" fill="#2BB3A3" stroke="#0E131D" stroke-width="3" />
                   <rect x="4" y="4" width="70" height="10" rx="5" fill="#5DE0D0" opacity="0.65" />
@@ -836,43 +837,43 @@
               </g>
 
               <!-- CARD 3: DOOR PLATE (2nd price: 9 bolts) — LOCKED / TOO EXPENSIVE (Wallet = 8) -->
-              <g transform="translate(12, 608)">
-                <rect x="0" y="0" width="366" height="122" rx="18" fill="#1D2535" stroke="#42526E" stroke-width="3" stroke-dasharray="9 5" />
+              <g transform="translate(12, 596)">
+                <rect x="0" y="0" width="366" height="116" rx="18" fill="#1D2535" stroke="#42526E" stroke-width="3" stroke-dasharray="9 5" />
                 <!-- Icon Box -->
-                <rect x="14" y="18" width="84" height="86" rx="14" fill="#141A26" stroke="#364662" stroke-width="2.8" />
+                <rect x="14" y="15" width="84" height="86" rx="14" fill="#141A26" stroke="#364662" stroke-width="2.8" />
                 <!-- Armored Shield + Heart Silhouette (muted) -->
-                <g transform="translate(56, 62)" opacity="0.72">
+                <g transform="translate(56, 59)" opacity="0.72">
                   <path d="M 0,-28 L 24,-18 L 22,6 C 20,18 10,25 0,29 C -10,25 -20,18 -22,6 L -24,-18 Z" fill="#B8832E" stroke="#0E131D" stroke-width="3" stroke-linejoin="round" />
                   <path d="M 0,-23 L 18,-15 L 16,5 C 14,14 7,19 0,23 C -7,19 -14,14 -16,5 L -18,-15 Z" fill="#253044" stroke="#0E131D" stroke-width="2" />
                   <path d="M 0,10 C -1,9 -10,3 -10,-3 C -10,-7 -7,-10 -3.5,-10 C -1.5,-10 0,-8.5 0,-7.5 C 0,-8.5 1.5,-10 3.5,-10 C 7,-10 10,-7 10,-3 C 10,3 1,9 0,10 Z" fill="#E5553B" stroke="#0E131D" stroke-width="2.2" />
                 </g>
                 <!-- Padlock badge on icon corner (shape signal, never color alone) -->
-                <g transform="translate(86, 28)">
+                <g transform="translate(86, 25)">
                   <circle cx="0" cy="0" r="14" fill="#E5553B" stroke="#0E131D" stroke-width="2.6" />
                   <path d="M -4,-2 L -4,-6 C -4,-9 4,-9 4,-6 L 4,-2" fill="none" stroke="#F3EBDD" stroke-width="2.4" stroke-linecap="round" />
                   <rect x="-6" y="-2" width="12" height="9" rx="2.5" fill="#F3EBDD" />
                 </g>
 
                 <!-- Card Text -->
-                <text x="112" y="42" fill="#B4BECE" font-size="19.5" font-weight="900">Door Plate</text>
-                <text x="112" y="64" fill="#8C99AF" font-size="13" font-weight="700">Armored workshop gate.</text>
-                <text x="112" y="82" fill="#B4BECE" font-size="13" font-weight="800">+1 Heart (5 max)</text>
+                <text x="112" y="39" fill="#B4BECE" font-size="19.5" font-weight="900">Door Plate</text>
+                <text x="112" y="61" fill="#8C99AF" font-size="13" font-weight="700">Armored workshop gate.</text>
+                <text x="112" y="80" fill="#B4BECE" font-size="13" font-weight="800">+1 Heart (5 max)</text>
 
                 <!-- Locked Price (9) + NEED 1 (12px bone on solid ember fill!) -->
-                <g transform="translate(274, 16)">
-                  <rect x="0" y="0" width="78" height="54" rx="12" fill="#141A26" stroke="#4D5D78" stroke-width="2.6" />
-                  <g transform="translate(24, 27)">
+                <g transform="translate(274, 14)">
+                  <rect x="0" y="0" width="78" height="52" rx="12" fill="#141A26" stroke="#4D5D78" stroke-width="2.6" />
+                  <g transform="translate(24, 26)">
                     <polygon points="0,-11 9.5,-5.5 9.5,5.5 0,11 -9.5,5.5 -9.5,-5.5" fill="#2BB3A3" opacity="0.55" stroke="#0E131D" stroke-width="2.2" />
                   </g>
-                  <text x="54" y="34" text-anchor="middle" fill="#B4BECE" font-size="22" font-weight="900">9</text>
+                  <text x="54" y="33" text-anchor="middle" fill="#B4BECE" font-size="22" font-weight="900">9</text>
                   <!-- NEED 1 warning chip: 12px bone on ember fill -->
-                  <rect x="0" y="62" width="78" height="28" rx="8" fill="#E5553B" stroke="#0E131D" stroke-width="2.4" />
-                  <text x="39" y="80.5" text-anchor="middle" fill="#F3EBDD" font-size="12" font-weight="900" letter-spacing="0.5">NEED 1</text>
+                  <rect x="0" y="59" width="78" height="28" rx="8" fill="#E5553B" stroke="#0E131D" stroke-width="2.4" />
+                  <text x="39" y="77.5" text-anchor="middle" fill="#F3EBDD" font-size="12" font-weight="900" letter-spacing="0.5">NEED 1</text>
                 </g>
               </g>
 
-              <!-- ==================== BOTTOM NEXT SHIFT CTA (748..832) ==================== -->
-              <g transform="translate(12, 748)">
+              <!-- ==================== BOTTOM NEXT SHIFT CTA (724..804; bottom 34px 810..844 kept clear) ==================== -->
+              <g transform="translate(12, 724)">
                 <rect x="0" y="6" width="366" height="74" rx="18" fill="#8C590F" stroke="#0E131D" stroke-width="3.5" />
                 <rect x="0" y="0" width="366" height="74" rx="18" fill="#E0A33A" stroke="#0E131D" stroke-width="3.5" />
                 <rect x="6" y="5" width="354" height="12" rx="6" fill="#F5C969" opacity="0.65" />
@@ -900,21 +901,21 @@
                 </pattern>
               </defs>
 
-              <!-- Dimmed Workshop Scene Behind Overlay -->
+              <!-- Dimmed Workshop Scene Behind Overlay (bottom 34px safe area 810..844 background only) -->
               <rect width="390" height="844" fill="#131926" />
               <g opacity="0.24">
-                <rect x="12" y="96" width="366" height="440" rx="20" fill="#253044" stroke="#0E131D" stroke-width="3" />
-                <rect x="40" y="342" width="300" height="58" rx="14" fill="#253044" stroke="#0E131D" stroke-width="3" />
-                <rect x="47" y="349" width="80" height="40" rx="6" fill="url(#g3-hazard)" />
-                <rect x="145" y="134" width="100" height="76" rx="14" fill="#253044" stroke="#0E131D" stroke-width="3" />
-                <rect x="157" y="274" width="76" height="28" rx="8" fill="#E0A33A" stroke="#0E131D" stroke-width="3" />
-                <rect x="12" y="638" width="366" height="192" rx="26" fill="#253044" stroke="#0E131D" stroke-width="3" />
+                <rect x="12" y="126" width="366" height="426" rx="20" fill="#253044" stroke="#0E131D" stroke-width="3" />
+                <rect x="40" y="366" width="300" height="58" rx="14" fill="#253044" stroke="#0E131D" stroke-width="3" />
+                <rect x="47" y="373" width="80" height="40" rx="6" fill="url(#g3-hazard)" />
+                <rect x="145" y="156" width="100" height="76" rx="14" fill="#253044" stroke="#0E131D" stroke-width="3" />
+                <rect x="171.5" y="270" width="38" height="24" rx="7" fill="#E0A33A" stroke="#0E131D" stroke-width="3" />
+                <rect x="12" y="648" width="366" height="158" rx="24" fill="#253044" stroke="#0E131D" stroke-width="3" />
               </g>
 
-              <!-- Top Bar (visible context, all text >= 12px) -->
-              <rect x="0" y="0" width="390" height="84" fill="#141A26" />
-              <line x1="0" y1="84" x2="390" y2="84" stroke="#0E131D" stroke-width="3" />
-              <g transform="translate(14, 18)">
+              <!-- Top Bar (0..59 safe background, pills 63..111) -->
+              <rect x="0" y="0" width="390" height="118" fill="#141A26" />
+              <line x1="0" y1="118" x2="390" y2="118" stroke="#0E131D" stroke-width="3" />
+              <g transform="translate(14, 63)">
                 <rect x="0" y="0" width="112" height="48" rx="12" fill="#253044" stroke="#0E131D" stroke-width="3" />
                 <g transform="translate(22, 24)">
                   <path d="M 0,10 C -1,9 -12,2 -12,-5 C -12,-10 -8,-13 -4,-13 C -1.5,-13 0,-11 0,-10 C 0,-11 1.5,-13 4,-13 C 8,-13 12,-10 12,-5 C 12,2 1,9 0,10 Z" fill="#E5553B" stroke="#0E131D" stroke-width="2.6" />
@@ -927,12 +928,12 @@
                   <path d="M -1,-9 L 2,-3 L -3,2 L 1,8" fill="none" stroke="#E5553B" stroke-width="2.2" stroke-linecap="round" />
                 </g>
               </g>
-              <g transform="translate(136, 18)">
+              <g transform="translate(136, 63)">
                 <rect x="0" y="0" width="128" height="48" rx="12" fill="#253044" stroke="#0E131D" stroke-width="3" />
                 <text x="64" y="18" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="900" letter-spacing="1.2">SHIFT</text>
                 <text x="64" y="39" text-anchor="middle" fill="#F3EBDD" font-size="19" font-weight="900">3 / 5</text>
               </g>
-              <g transform="translate(274, 18)">
+              <g transform="translate(274, 63)">
                 <rect x="0" y="0" width="102" height="48" rx="12" fill="#253044" stroke="#0E131D" stroke-width="3" />
                 <g transform="translate(25, 24)">
                   <polygon points="0,-13 11.5,-6.5 11.5,6.5 0,13 -11.5,6.5 -11.5,-6.5" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.6" />
@@ -941,48 +942,48 @@
                 <text x="67" y="32" text-anchor="middle" fill="#F3EBDD" font-size="22" font-weight="900">11</text>
               </g>
 
-              <!-- ==================== SHIFT END SUMMARY MODAL ==================== -->
-              <g transform="translate(18, 114)">
+              <!-- ==================== SHIFT END SUMMARY MODAL (132..800; bottom 34px 810..844 clear) ==================== -->
+              <g transform="translate(18, 132)">
                 <!-- Hard offset drop shadow -->
-                <rect x="0" y="10" width="354" height="672" rx="26" fill="#0B0F17" />
+                <rect x="0" y="8" width="354" height="660" rx="26" fill="#0B0F17" />
                 <!-- Main Card Panel -->
-                <rect x="0" y="0" width="354" height="672" rx="26" fill="#253044" stroke="#0E131D" stroke-width="4" />
+                <rect x="0" y="0" width="354" height="660" rx="26" fill="#253044" stroke="#0E131D" stroke-width="4" />
                 <rect x="6" y="6" width="342" height="14" rx="8" fill="#364662" opacity="0.65" />
                 <!-- Corner mechanical rivets -->
                 <circle cx="20" cy="20" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
                 <circle cx="334" cy="20" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
-                <circle cx="20" cy="652" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
-                <circle cx="334" cy="652" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
+                <circle cx="20" cy="640" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
+                <circle cx="334" cy="640" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
 
                 <!-- Header Banner -->
-                <rect x="62" y="22" width="230" height="38" rx="11" fill="#187A6F" stroke="#0E131D" stroke-width="3" />
-                <text x="177" y="46.5" text-anchor="middle" fill="#F3EBDD" font-size="16" font-weight="900" letter-spacing="1.6">SHIFT 3 COMPLETE</text>
+                <rect x="62" y="20" width="230" height="38" rx="11" fill="#187A6F" stroke="#0E131D" stroke-width="3" />
+                <text x="177" y="44.5" text-anchor="middle" fill="#F3EBDD" font-size="16" font-weight="900" letter-spacing="1.6">SHIFT 3 COMPLETE</text>
 
                 <!-- TWO OF THREE STARS + REQUIREMENT UNDER EACH STAR (all >= 12px) -->
                 <!-- Star 1: EARNED — No breach -->
-                <g transform="translate(68, 116)">
+                <g transform="translate(68, 112)">
                   <polygon points="0,-32 9.5,-11 32,-8.5 15,6.5 20,28 0,17 -20,28 -15,6.5 -32,-8.5 -9.5,-11" fill="#E0A33A" stroke="#0E131D" stroke-width="3.8" stroke-linejoin="round" />
                   <polygon points="0,-22 5.5,-8.5 20,-6.5 0,-1 -20,-6.5 -5.5,-8.5" fill="#F5C969" opacity="0.7" />
                   <text x="0" y="52" text-anchor="middle" fill="#F3EBDD" font-size="12.5" font-weight="900">No breach</text>
                 </g>
                 <!-- Star 2: EARNED — Bank 5 -->
-                <g transform="translate(174, 110)">
+                <g transform="translate(174, 106)">
                   <polygon points="0,-36 10.8,-12.5 36,-9.5 17,7.5 22.5,31.5 0,19 -22.5,31.5 -17,7.5 -36,-9.5 -10.8,-12.5" fill="#E0A33A" stroke="#0E131D" stroke-width="3.8" stroke-linejoin="round" />
                   <polygon points="0,-26 7,-10 24,-7.5 0,-1 -24,-7.5 -7,-10" fill="#F5C969" opacity="0.75" />
                   <text x="0" y="58" text-anchor="middle" fill="#F3EBDD" font-size="12.5" font-weight="900">Bank 5</text>
                 </g>
                 <!-- Star 3: UNEARNED — Bank 7 (par) -->
-                <g transform="translate(282, 116)">
+                <g transform="translate(282, 112)">
                   <polygon points="0,-32 9.5,-11 32,-8.5 15,6.5 20,28 0,17 -20,28 -15,6.5 -32,-8.5 -9.5,-11" fill="#1A2130" stroke="#4D5D78" stroke-width="3.4" stroke-linejoin="round" />
                   <polygon points="0,-21 6,-7.5 21,-5.5 10,4.2 13,18.5 0,11 -13,18.5 -10,4.2 -21,-5.5 -6,-7.5" fill="none" stroke="#364662" stroke-width="2" stroke-dasharray="4 3" />
                   <text x="0" y="52" text-anchor="middle" fill="#B4BECE" font-size="12" font-weight="800">Bank 7 (par)</text>
                 </g>
 
-                <text x="177" y="196" text-anchor="middle" fill="#F5C969" font-size="14" font-weight="900" letter-spacing="1.4">2 OF 3 STARS</text>
+                <text x="177" y="191" text-anchor="middle" fill="#F5C969" font-size="14" font-weight="900" letter-spacing="1.4">2 OF 3 STARS</text>
 
                 <!-- CARGO BANKED PANEL: 6 of 8, Par 7 -->
-                <g transform="translate(22, 212)">
-                  <rect x="0" y="0" width="310" height="148" rx="18" fill="#1A2130" stroke="#0E131D" stroke-width="3.2" />
+                <g transform="translate(22, 206)">
+                  <rect x="0" y="0" width="310" height="146" rx="18" fill="#1A2130" stroke="#0E131D" stroke-width="3.2" />
                   <text x="18" y="28" fill="#B4BECE" font-size="12" font-weight="900" letter-spacing="1.3">BOLTS BANKED</text>
 
                   <!-- Par 7 Pill (top right) -->
@@ -1000,7 +1001,7 @@
                   <text x="292" y="76" text-anchor="end" fill="#F5C969" font-size="13" font-weight="800">1 short of Par</text>
 
                   <!-- 8-Notch Progress Bar with Par 7 Flag Marker -->
-                  <g transform="translate(18, 108)">
+                  <g transform="translate(18, 106)">
                     <rect x="0" y="0" width="29" height="22" rx="6" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.4" />
                     <rect x="35" y="0" width="29" height="22" rx="6" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.4" />
                     <rect x="70" y="0" width="29" height="22" rx="6" fill="#2BB3A3" stroke="#0E131D" stroke-width="2.4" />
@@ -1014,34 +1015,34 @@
                 </g>
 
                 <!-- HEARTS LEFT PANEL -->
-                <g transform="translate(22, 376)">
-                  <rect x="0" y="0" width="310" height="86" rx="18" fill="#1A2130" stroke="#0E131D" stroke-width="3.2" />
-                  <text x="18" y="30" fill="#B4BECE" font-size="12" font-weight="900" letter-spacing="1.3">HEARTS LEFT</text>
-                  <text x="18" y="64" fill="#F3EBDD" font-size="26" font-weight="900">2 / 3</text>
-                  <g transform="translate(182, 46)">
+                <g transform="translate(22, 366)">
+                  <rect x="0" y="0" width="310" height="84" rx="18" fill="#1A2130" stroke="#0E131D" stroke-width="3.2" />
+                  <text x="18" y="29" fill="#B4BECE" font-size="12" font-weight="900" letter-spacing="1.3">HEARTS LEFT</text>
+                  <text x="18" y="63" fill="#F3EBDD" font-size="26" font-weight="900">2 / 3</text>
+                  <g transform="translate(182, 45)">
                     <path d="M 0,14 C -1.5,12.5 -16,3 -16,-7 C -16,-14 -10.5,-18 -5.5,-18 C -2,-18 0,-15.5 0,-14 C 0,-15.5 2,-18 5.5,-18 C 10.5,-18 16,-14 16,-7 C 16,3 1.5,12.5 0,14 Z" fill="#E5553B" stroke="#0E131D" stroke-width="3" />
                     <path d="M -9,-10 C -9,-12.5 -6,-14 -4,-13" fill="none" stroke="#FF9B88" stroke-width="2.5" stroke-linecap="round" />
                   </g>
-                  <g transform="translate(228, 46)">
+                  <g transform="translate(228, 45)">
                     <path d="M 0,14 C -1.5,12.5 -16,3 -16,-7 C -16,-14 -10.5,-18 -5.5,-18 C -2,-18 0,-15.5 0,-14 C 0,-15.5 2,-18 5.5,-18 C 10.5,-18 16,-14 16,-7 C 16,3 1.5,12.5 0,14 Z" fill="#E5553B" stroke="#0E131D" stroke-width="3" />
                     <path d="M -9,-10 C -9,-12.5 -6,-14 -4,-13" fill="none" stroke="#FF9B88" stroke-width="2.5" stroke-linecap="round" />
                   </g>
-                  <g transform="translate(274, 46)">
+                  <g transform="translate(274, 45)">
                     <path d="M 0,14 C -1.5,12.5 -16,3 -16,-7 C -16,-14 -10.5,-18 -5.5,-18 C -2,-18 0,-15.5 0,-14 C 0,-15.5 2,-18 5.5,-18 C 10.5,-18 16,-14 16,-7 C 16,3 1.5,12.5 0,14 Z" fill="#253044" stroke="#4D5D78" stroke-width="2.8" />
                     <path d="M -1,-12 L 3,-4 L -4,3 L 1,11" fill="none" stroke="#E5553B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
                   </g>
                 </g>
 
                 <!-- CONTINUE PRIMARY BUTTON -->
-                <g transform="translate(22, 486)">
-                  <rect x="0" y="6" width="310" height="72" rx="18" fill="#8C590F" stroke="#0E131D" stroke-width="3.5" />
-                  <rect x="0" y="0" width="310" height="72" rx="18" fill="#E0A33A" stroke="#0E131D" stroke-width="3.5" />
+                <g transform="translate(22, 472)">
+                  <rect x="0" y="6" width="310" height="70" rx="18" fill="#8C590F" stroke="#0E131D" stroke-width="3.5" />
+                  <rect x="0" y="0" width="310" height="70" rx="18" fill="#E0A33A" stroke="#0E131D" stroke-width="3.5" />
                   <rect x="6" y="6" width="298" height="12" rx="6" fill="#F5C969" opacity="0.65" />
-                  <text x="155" y="45" text-anchor="middle" fill="#0E131D" font-size="24" font-weight="900" letter-spacing="1.4">CONTINUE ▶</text>
+                  <text x="155" y="44" text-anchor="middle" fill="#0E131D" font-size="24" font-weight="900" letter-spacing="1.4">CONTINUE ▶</text>
                 </g>
 
                 <!-- RETRY SHIFT SECONDARY BUTTON -->
-                <g transform="translate(22, 578)">
+                <g transform="translate(22, 566)">
                   <rect x="0" y="5" width="310" height="60" rx="16" fill="#0E131D" />
                   <rect x="0" y="0" width="310" height="60" rx="16" fill="#1A2130" stroke="#4D5D78" stroke-width="3" />
                   <text x="155" y="38" text-anchor="middle" fill="#F3EBDD" font-size="18.5" font-weight="900" letter-spacing="1.1">↻ RETRY SHIFT</text>
@@ -1072,21 +1073,15 @@
                 </pattern>
               </defs>
 
-              <!-- Deep Slate Workshop Canvas -->
+              <!-- Deep Slate Workshop Canvas (top 59px & bottom 34px safe areas are background only) -->
               <rect width="390" height="844" fill="#1A2130" />
               <rect width="390" height="844" fill="url(#g4-grid)" opacity="0.65" />
 
-              <!-- Overhead Industrial Light Cone -->
+              <!-- Overhead Industrial Light Cone (soft backdrop only) -->
               <polygon points="105,0 285,0 370,560 20,560" fill="#E0A33A" opacity="0.06" />
-              <!-- Top Architectural Girder -->
-              <rect x="0" y="0" width="390" height="32" fill="#253044" />
-              <line x1="0" y1="32" x2="390" y2="32" stroke="#0E131D" stroke-width="3.5" />
-              <circle cx="28" cy="16" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
-              <circle cx="195" cy="16" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
-              <circle cx="362" cy="16" r="4" fill="#1A2130" stroke="#3E4E6C" stroke-width="1.5" />
 
-              <!-- ==================== HERO LOGO LOCKUP (68..234) ==================== -->
-              <g transform="translate(195, 130)">
+              <!-- ==================== HERO LOGO LOCKUP (crown top y=70, clear of top 59px safe area) ==================== -->
+              <g transform="translate(195, 152)">
                 <!-- Stamped Industrial Emblem Plate -->
                 <rect x="-156" y="-62" width="312" height="148" rx="22" fill="#0E131D" transform="translate(0, 8)" />
                 <rect x="-156" y="-62" width="312" height="148" rx="22" fill="#253044" stroke="#0E131D" stroke-width="4" />
@@ -1110,10 +1105,10 @@
                 <text x="0" y="64" text-anchor="middle" fill="#E0A33A" font-size="54" font-weight="900" letter-spacing="8" stroke="#0E131D" stroke-width="3" paint-order="stroke">BELT</text>
               </g>
 
-              <!-- ==================== HERO WORKSHOP DIORAMA (252..538) ==================== -->
-              <g transform="translate(0, 266)">
+              <!-- ==================== HERO WORKSHOP DIORAMA (272..560) ==================== -->
+              <g transform="translate(0, 272)">
                 <!-- Floor deck -->
-                <rect x="0" y="218" width="390" height="72" fill="#131926" />
+                <rect x="0" y="218" width="390" height="70" fill="#131926" />
                 <line x1="0" y1="218" x2="390" y2="218" stroke="#0E131D" stroke-width="3.5" />
 
                 <!-- Riveter Press Hero Centerpiece (x=195) -->
@@ -1199,13 +1194,13 @@
               </g>
 
               <!-- ==================== TAGLINE (verbatim) ==================== -->
-              <g transform="translate(195, 594)">
+              <g transform="translate(195, 602)">
                 <text x="0" y="0" text-anchor="middle" fill="#F3EBDD" font-size="22" font-weight="900" letter-spacing="0.2">Reverse the belt.</text>
                 <text x="0" y="34" text-anchor="middle" fill="#E5553B" font-size="22" font-weight="900" letter-spacing="0.2">Hit the raiders.</text>
                 <text x="0" y="68" text-anchor="middle" fill="#2BB3A3" font-size="22" font-weight="900" letter-spacing="0.2">Save the bolts.</text>
               </g>
 
-              <!-- ==================== HERO PLAY CTA BUTTON ==================== -->
+              <!-- ==================== HERO PLAY CTA BUTTON (704..801; bottom 34px 810..844 kept clear) ==================== -->
               <g transform="translate(30, 704)">
                 <!-- Hard chunky 3D base -->
                 <rect x="0" y="9" width="330" height="88" rx="24" fill="#8C590F" stroke="#0E131D" stroke-width="4" />

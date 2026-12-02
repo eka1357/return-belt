@@ -63,7 +63,7 @@ Static style frames locking Return Belt's visual target for Meta Horizon Studio.
 |---|---|---|---|---|
 | Title wordmark (`RETURN` / `BELT`) | `52 px` / `54 px` | `900` (Black) | `3 px` / `8 px` | Bone / Brass with `3 px` `#0E131D` stroke |
 | Big Shift-End cargo numeral (`6`) | `40 px` | `900` | `0` | Bone on Slate |
-| Primary lever face (`ARMED`) / `PLAY` | `38 px` / `36 px` | `900` | `1.8–3 px` | Ink `#0E131D` on Brass |
+| Primary lever face (`ARMED`) / `PLAY` | `36 px` | `900` | `1.8–3 px` | Ink `#0E131D` on Brass |
 | Loader countdown (`1`) / Hearts (`2 / 3`) | `25 px` / `26 px` | `900` | `0` | Ink on Brass / Bone on Slate |
 | Primary CTA (`CONTINUE ▶`, `START SHIFT 3 ▶`) | `23–24 px` | `900` | `1.4 px` | Ink on Brass |
 | HUD numbers (`5`, `8`, `11`) / Title tagline | `22–23 px` | `900` | `0–0.2 px` | Bone (Tagline line 2 Ember `22 px`, line 3 Teal `22 px`) |
@@ -99,13 +99,25 @@ Static style frames locking Return Belt's visual target for Meta Horizon Studio.
 
 ---
 
-## 5. Portrait Layout Grid (`390×844`)
+## 5. Portrait Layout Grid & Phone Safe Areas (`390×844`)
 
-Follows `spec/design.md` one-handed portrait proportions:
-- **Top Bar (`0..84 px`, ~10%):** 3 pills at `y = 18`, `height = 48 px`: Hearts (left), Shift/Shop badge (center), Bolt counter (right).
-- **Belt Stage (`84..548 px`, ~55%):** Rounded workshop wall (`366×440 px`) with 7 equal belt cells (`x = 46..334`, `~41.1 px` per cell, **no cell numbers**), Loader above cell 0, Riveter strictly centered on cell 3 (`x = 190.5`), Workshop Door above cell 6 exit, Scrap Chute left of cell 0, Till box cleanly below cell 6 (`y = 408..480`).
-- **Lever Strip (`548..632 px`, ~10%):** State pill + `NEXT BEAT` progress bar over 4 equal segments (`◀ BACK`, `◀ BACK`, `REARM ▶`, `REARM ▶`).
-- **Reverse Button (`632..844 px`, ~25%):** Full-width thumb target (`346×156 px` face inside `366×192 px` well) with mechanical side latch notches and status subline.
+### Phone Safe-Area Margins (iPhone Dynamic Island + Home Indicator)
+All four portrait screens reserve hardware safe-area strips with **background only** — nothing readable, interactive, or outlined (including borders and button drop shadows) enters these zones:
+- **Top safe area:** **`59 px`** at 1× (`y = 0..59`; `177 px` at 3×) — clears Dynamic Island / camera cutout and status bar. On HUD screens (`01-gameplay`, `02-shop`, `03-shift-end`), the dark top-bar fill (`#141A26`) bleeds cleanly through `0..59`, while all HUD pills start below `59 px` (`y = 63..111`). On `04-title`, only the Slate grid and light cone occupy `0..59`; the logo crown begins at `y = 70`.
+- **Bottom safe area:** **`34 px`** at 1× (`y = 810..844`; `102 px` at 3×) — clears the iOS home-indicator swipe strip so hurried taps never trigger swipe-home. All buttons and modal shadows end above `y = 810` (`y <= 806` + stroke `<= 808`).
+- **Usable safe band:** **`y = 59..810`** (`751 px` tall at 1×; `2253 px` at 3×).
+
+### Gameplay Vertical Breakdown (Inside the `751 px` Safe Band)
+Follows `spec/design.md` one-handed portrait proportions while preserving maximum belt-stage size and taking most of the safe-area margin from the Reverse button:
+- **Top Bar (`59..118 px`, `59 px` content band):** 3 pills at `y = 63..111` (`height = 48 px`): Hearts (left), Shift/Shop badge (center), Bolt counter (right).
+- **Belt Stage (`126..552 px`, `426 px` — 57% of safe band):** Rounded workshop wall (`366×426 px`) with 7 equal belt cells (`x = 46..334`, `~41.1 px` per cell, **no cell numbers**), Loader above cell 0, Riveter strictly centered on cell 3 (`x = 190.5`), Workshop Door above cell 6 exit, Scrap Chute left of cell 0, Till box cleanly below cell 6 (`y = 432..504`), and `ARMED · REVERSE` banner (`y = 505..541`).
+- **Lever Strip (`560..638 px`, `78 px` — 10% of safe band):** State pill + `NEXT BEAT` progress bar over 4 equal segments (`◀ BACK`, `◀ BACK`, `REARM ▶`, `REARM ▶`).
+- **Reverse Button (`648..806 px`, `158 px` — 21% of safe band):** Full-width thumb target (`346×126 px` brass face inside `366×158 px` well) with mechanical side latch notches and status subline, stopping cleanly above the `34 px` bottom safe strip.
+
+### Other Portrait Frames (Inside `[59, 810]`)
+- **Shop (`02-shop`):** Top bar (`63..111`), Belt preview with glowing legal slots (`126..330`, `204 px`), 3 upgrade cards (`340..456`, `468..584`, `596..712`, `116 px` each), `START SHIFT 3 ▶` CTA (`724..804` including lip).
+- **Shift End (`03-shift-end`):** Top bar (`63..111`), Summary modal card (`132..792`, shadow ending at `800`).
+- **Title (`04-title`):** Logo emblem & crown (`70..246`), Workshop diorama (`272..560`), Tagline (`602..670`), `PLAY` CTA (`704..801` including 3D base).
 
 ---
 
@@ -122,7 +134,7 @@ Follows `spec/design.md` one-handed portrait proportions:
 3. **Riveter Press:** Heavy slate housing (`88×72 px`) with Brass top crown (`RIVETER`), status gauge, twin guide rails, steel piston shaft, and a **Brass hammer press plate strictly `38 px` wide** (fitting entirely inside its `41 px` belt cell so adjacent raiders never read as under the press), plus a matching `38 px` Brass anvil plate embedded in the belt rail below.
 4. **Loader Hopper:** Slate hopper (`82×114 px`) with tapered chute funnel over cell 0, recessed dark preview bay showing the next suspended Teal Bolt (or incoming Raider), and a chunky Brass countdown pill (`↓ 1`).
 5. **Scrap Chute:** Left-side dark Ember-lit pit (`#2B1519`) with red/dark diagonal hazard jaw lip, double downward Ember chevrons, and a solid Ember `SCRAP` pill (`12 px` Bone text) seated cleanly below the chute/belt line.
-6. **Workshop Door & Till:** Armored vertical slate gate (`44×168 px`) with recessed steel panels and a Teal status lamp above cell 6; standalone Teal/Dark-Teal `TILL` box (`58×72 px`) seated cleanly below the belt's right end cap (`y = 408`) with `12 px` Bone `"TILL"` label and Teal hex icon.
+6. **Workshop Door & Till:** Armored vertical slate gate (`44×168 px`) with recessed steel panels and a Teal status lamp above cell 6; standalone Teal/Dark-Teal `TILL` box (`58×72 px`) seated cleanly below the belt's right end cap (`y = 432`) with `12 px` Bone `"TILL"` label and Teal hex icon.
 7. **Shop Upgrade Icons:**
    - *Second Riveter:* Mini T-profile hydraulic press (Brass crown + steel shaft + Brass hammer head).
    - *Chute Net:* Tapered Teal wire-mesh catch basket with a Teal hex bolt caught inside.
