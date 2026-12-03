@@ -2156,11 +2156,22 @@ body {
   gap: 8px;
 }
 
+.run-end-secondary-row.is-stacked {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1.2dvh, 12px);
+}
+
 .run-end-secondary-row .btn-slate-secondary {
   font-size: clamp(14.5px, 2.1dvh, 16.5px);
   letter-spacing: 0.6px;
   padding: 0 8px;
   white-space: nowrap;
+}
+
+.run-end-secondary-row.is-stacked .btn-slate-secondary {
+  font-size: clamp(16.5px, 2.3dvh, 18.5px);
+  letter-spacing: 1.1px;
 }
 
 .btn-copy-results {

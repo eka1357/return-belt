@@ -131,6 +131,7 @@ const runEndShiftStrip = document.getElementById('runEndShiftStrip');
 const runEndHeartsText = document.getElementById('runEndHeartsText');
 const runEndHeartsIcons = document.getElementById('runEndHeartsIcons');
 const runEndRetryBtn = document.getElementById('runEndRetryBtn');
+const runEndSecondaryRow = document.getElementById('runEndSecondaryRow');
 const runEndNewRunBtn = document.getElementById('runEndNewRunBtn');
 const runEndCopyBtn = document.getElementById('runEndCopyBtn');
 
@@ -830,7 +831,7 @@ function showShiftEndModal() {
     if (shiftEndEndRunBtn) shiftEndEndRunBtn.classList.add('hidden');
     shiftEndContinueBtn.classList.remove('is-overtime-cta');
     shiftEndContinueBtn.textContent = 'CONTINUE ▶';
-    shiftEndRetryBtn.textContent = `↻ RETRY OT${shiftInfo.lap}.${shiftInfo.waveShiftNumber}`;
+    shiftEndRetryBtn.classList.add('hidden');
 
     setScreen('shift-end');
     return;
@@ -958,6 +959,7 @@ function showShiftEndModal() {
     : run.phase === 'shop'
       ? 'CONTINUE ▶'
       : 'FINISH RUN ▶';
+  shiftEndRetryBtn.classList.remove('hidden');
   shiftEndRetryBtn.textContent = '↻ RETRY SHIFT';
 
   setScreen('shift-end');
@@ -1602,7 +1604,10 @@ function showRunEndScreen({ endedEarly = false } = {}) {
         </div>`;
       })
       .join('');
-    runEndRetryBtn.textContent = `↻ RETRY OT${currInfo.lap}.${currInfo.waveShiftNumber}`;
+    runEndRetryBtn.classList.add('hidden');
+    if (runEndSecondaryRow) runEndSecondaryRow.classList.add('is-stacked');
+    runEndNewRunBtn.classList.remove('btn-slate-secondary');
+    runEndNewRunBtn.classList.add('btn-brass-cta');
   } else {
     if (runEndHistoryKicker) runEndHistoryKicker.textContent = 'SHIFT SUMMARY';
     let totalStars = 0;
@@ -1634,7 +1639,11 @@ function showRunEndScreen({ endedEarly = false } = {}) {
 
     runEndStarsLine.textContent = `${totalStars} OF ${maxStars} STARS EARNED`;
     runEndShiftStrip.innerHTML = stripHtml;
+    runEndRetryBtn.classList.remove('hidden');
     runEndRetryBtn.textContent = `↻ RETRY SHIFT ${run.shiftNumber}`;
+    if (runEndSecondaryRow) runEndSecondaryRow.classList.remove('is-stacked');
+    runEndNewRunBtn.classList.add('btn-slate-secondary');
+    runEndNewRunBtn.classList.remove('btn-brass-cta');
   }
 
   runEndHeartsText.textContent = `${run.hearts} / ${run.heartCapacity}`;
@@ -1826,7 +1835,7 @@ if (shiftEndEndRunBtn) {
 }
 
 shiftEndRetryBtn.addEventListener('click', async () => {
-  if (!uiState.run || uiState.startingShift) return;
+  if (!uiState.run || uiState.startingShift || getShiftInfo(uiState.run).overtime) return;
   clearScheduledUi();
   gameAudio.unlock();
   retryShift(uiState.run);
@@ -1846,7 +1855,7 @@ shopStartShiftBtn.addEventListener('click', async () => {
 });
 
 runEndRetryBtn.addEventListener('click', async () => {
-  if (!uiState.run || uiState.startingShift) return;
+  if (!uiState.run || uiState.startingShift || getShiftInfo(uiState.run).overtime) return;
   clearScheduledUi();
   gameAudio.unlock();
   retryShift(uiState.run);
