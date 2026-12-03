@@ -279,12 +279,12 @@ function wavesSuite(port, size, stats = {}) {
 export const TEST_WAVES = {
   version: 1,
   shifts: [
-    { id: 't1-warmup', parBolts: 3, entries: [{ beat: 1, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 5, type: 'bolt' }, { beat: 7, type: 'bolt' }] },
-    { id: 't2-holds', entries: [{ beat: 1, type: 'raider', hp: 3 }, { beat: 2, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'bolt' }] },
-    { id: 't3-brute', parBolts: 2, entries: [{ beat: 1, type: 'bolt' }, { beat: 2, type: 'raider', hp: 4 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'raider', hp: 2 }, { beat: 8, type: 'bolt' }, { beat: 9, type: 'bolt' }] },
+    { id: 't1-warmup', tip: 'Warm up.', parBolts: 3, entries: [{ beat: 1, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 5, type: 'bolt' }, { beat: 7, type: 'bolt' }] },
+    { id: 't2-holds', tip: 'Hold.', entries: [{ beat: 1, type: 'raider', hp: 3 }, { beat: 2, type: 'bolt' }, { beat: 3, type: 'raider', hp: 2 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'bolt' }] },
+    { id: 't3-brute', tip: 'A Brute.', parBolts: 2, entries: [{ beat: 1, type: 'bolt' }, { beat: 2, type: 'raider', hp: 4 }, { beat: 4, type: 'bolt' }, { beat: 6, type: 'raider', hp: 2 }, { beat: 8, type: 'bolt' }, { beat: 9, type: 'bolt' }] },
     // Explicit "S4-2" makes the generated IDs skip to S4-3 and S4-4.
-    { id: 't4-ids', entries: [{ beat: 1, type: 'bolt', id: 'S4-2' }, { beat: 2, type: 'raider', hp: 3 }, { beat: 3, type: 'bolt' }, { beat: 5, type: 'raider', hp: 2, id: 'boss' }] },
-    { id: 't5-long', parBolts: 0, entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 3, type: 'bolt' }, { beat: 10, type: 'raider', hp: 3 }, { beat: 14, type: 'bolt' }, { beat: 18, type: 'raider', hp: 4 }, { beat: 22, type: 'bolt' }] },
+    { id: 't4-ids', tip: 'IDs.', entries: [{ beat: 1, type: 'bolt', id: 'S4-2' }, { beat: 2, type: 'raider', hp: 3 }, { beat: 3, type: 'bolt' }, { beat: 5, type: 'raider', hp: 2, id: 'boss' }] },
+    { id: 't5-long', tip: 'A long one.', parBolts: 0, entries: [{ beat: 1, type: 'raider', hp: 2 }, { beat: 3, type: 'bolt' }, { beat: 10, type: 'raider', hp: 3 }, { beat: 14, type: 'bolt' }, { beat: 18, type: 'raider', hp: 4 }, { beat: 22, type: 'bolt' }] },
   ],
 };
 const RUN_CONFIGS = [
@@ -307,8 +307,11 @@ function runSuite(port, size, stats = {}) {
   let shiftPlays = 0;
   let retries = 0;
   let purchases = 0;
+  let moves = 0;
   for (let r = 0; runs < size.runMin || shiftPlays < size.runShiftPlays; r++) {
     const rnd = mulberry32(9000 + r);
+    // Second-riveter buys for moving, moves and previews draw from their own stream.
+    const mrnd = mulberry32(19000 + r);
     const [cfgName, cfg] = RUN_CONFIGS[r % RUN_CONFIGS.length];
     const p = DENSITIES[Math.floor(rnd() * DENSITIES.length)];
     const name = `run ${r} (${cfgName}, tap density ${p})`;
@@ -320,6 +323,10 @@ function runSuite(port, size, stats = {}) {
       const at = () => `${name}, op ${op}, shift ${js.shiftNumber} (${js.phase})`;
       if (js.phase === 'shift') {
         const roll = rnd();
+        if (mrnd() < 0.02) {
+          const [a, b] = sameCall(() => api.moveDefender(js, 'secondRiveter', { cell: 4 }), () => port.moveDefender(ts, 'secondRiveter', { cell: 4 }), at);
+          same(b, a, at);
+        }
         if (roll < 0.02) {
           const [a, b] = sameCall(() => api.buyDefender(js, 'chuteNet'), () => port.buyDefender(ts, 'chuteNet'), at);
           same(b, a, at);
@@ -349,6 +356,24 @@ function runSuite(port, size, stats = {}) {
           same(y, x, () => `${at()}: buy ${id} ${JSON.stringify(options)}`);
           if (x.ok) purchases++;
         }
+        if (mrnd() < 0.5) {
+          const options = { cell: 1 + Math.floor(mrnd() * 5) };
+          const [x, y] = sameCall(() => api.buyDefender(js, 'secondRiveter', options), () => port.buyDefender(ts, 'secondRiveter', options), () => `${at()}: buy to move`);
+          same(y, x, () => `${at()}: buy to move ${JSON.stringify(options)}`);
+          if (x.ok) purchases++;
+        }
+        const moveAttempts = Math.floor(mrnd() * 3);
+        for (let a = 0; a < moveAttempts; a++) {
+          const id = mrnd() < 0.85 ? 'secondRiveter' : DEFENDER_CHOICES[Math.floor(mrnd() * DEFENDER_CHOICES.length)];
+          const options = mrnd() < 0.1 ? {} : { cell: Math.floor(mrnd() * 7) };
+          const [x, y] = sameCall(() => api.moveDefender(js, id, options), () => port.moveDefender(ts, id, options), () => `${at()}: move ${id}`);
+          same(y, x, () => `${at()}: move ${id} ${JSON.stringify(options)}`);
+          if (x.ok) moves++;
+        }
+        for (const n of [js.shiftNumber + 1, Math.floor(mrnd() * 8) - 1]) {
+          const [x, y] = sameCall(() => api.getShiftPreview(js, n), () => port.getShiftPreview(ts, n), () => `${at()}: preview ${n}`);
+          if (x) same(y, x, () => `${at()}: preview ${n}`);
+        }
         if (retriesLeft > 0 && rnd() < 0.1) {
           retriesLeft--;
           retries++;
@@ -374,7 +399,7 @@ function runSuite(port, size, stats = {}) {
     assert.equal(js.phase, 'over', `${name}: ends`);
     runs++;
   }
-  Object.assign(stats, { runs, shiftPlays, retries, purchases });
+  Object.assign(stats, { runs, shiftPlays, retries, purchases, moves });
   return stats;
 }
 
@@ -390,6 +415,10 @@ const BAD_WAVES = [
   { version: 1, shifts: [{ id: 'p1', parBolts: -1, entries: [] }, { id: 'p2', parBolts: 1.5, entries: [{ beat: 1, type: 'bolt' }] }, { id: 'p3', parBolts: '1', entries: [] },
     { id: 'p4', parBolts: 2, entries: [{ beat: 1, type: 'bolt' }, { beat: 2, type: 'raider', hp: 2 }] }, { id: 'p5', parBolts: 1, entries: [{ beat: 1, type: 'bolt' }] },
     { id: 'p6', parBolts: 3, entries: 'none' }, { id: 'p7', parBolts: 0, entries: [] }, { id: 'p8', parBolts: 2, entries: [{ beat: 1, type: 'bolt' }, 7, { beat: 3, type: 'bolt' }] }] },
+  // Tips: required in wave data, at most 60 characters (counted as code points).
+  { version: 1, shifts: [{ id: 't1', tip: '', entries: [] }, { id: 't2', tip: 7, entries: [] }, { id: 't3', tip: 'x'.repeat(61), entries: [] },
+    { id: 't4', tip: 'x'.repeat(60), entries: [] }, { id: 't8', tip: 'line one\nline two', entries: [] }, { id: 't9', tip: 'a\rb', entries: [] }, { id: 't5', tip: '\u{1F527}'.repeat(60), entries: [] }, { id: 't6', tip: null, entries: [] }, { id: 't7', entries: [] }] },
+  { version: 1, shifts: [{ id: 'ok', tip: 'One tip.', entries: [{ beat: 1, type: 'bolt' }] }] },
 ];
 const CONFIGS = [
   {}, { cellCount: 8 }, { cellCount: 8, doorCell: 7, secondRiveterCells: [1, 2, 4, 5, 6] }, { loaderCell: 1 }, { reverseBeats: 0 },
@@ -405,13 +434,19 @@ const SETUPS = [
 
 function validationSuite(port) {
   BAD_WAVES.forEach((w, i) => same(port.validateWaves(w), validateWaves(w), () => `validateWaves case ${i}`));
+  BAD_WAVES.forEach((w, i) => same(port.validateWaves(w, { requireTip: false }), validateWaves(w, { requireTip: false }), () => `validateWaves case ${i}, tip optional`));
   CONFIGS.forEach((c, i) => {
     const [a, b] = sameCall(() => resolveConfig(c), () => port.resolveConfig(c), () => `resolveConfig case ${i}`);
     if (a) same(JSON.parse(JSON.stringify(b)), JSON.parse(JSON.stringify(a)), () => `resolveConfig case ${i} value`);
   });
-  for (const [cfg, waves] of [[{}, TEST_WAVES], [{ shiftCount: 1 }, WAVES_JSON], [{}, WAVES_JSON], [{ shiftCount: 1 }, BAD_WAVES[7]], [{ cellCount: 3 }, TEST_WAVES]]) {
+  for (const [cfg, waves] of [[{}, TEST_WAVES], [{ shiftCount: 1 }, WAVES_JSON], [{}, WAVES_JSON], [{ shiftCount: 1 }, BAD_WAVES[7]], [{ cellCount: 3 }, TEST_WAVES], [{ shiftCount: 1 }, BAD_WAVES[8]]]) {
     const [a, b] = sameCall(() => api.createRun(cfg, waves, 3), () => port.createRun(cfg, waves, 3), () => `createRun ${JSON.stringify(cfg)}`);
     if (a) sameRun(port, a, b, () => `createRun ${JSON.stringify(cfg)}`);
+    // Any bad shift number throws the same RangeError (a Symbol too: Codex, PR #19).
+    if (a) for (const n of [Symbol('invalid'), {}, 1n, '2', 0, 2.5, NaN, null, undefined, a.config.shiftCount + 1]) sameCall(() => api.getShiftPreview(a, n), () => port.getShiftPreview(b, n), () => `preview ${String(n)}`);
+    if (a) sameCall(() => api.evaluateStars(api.evaluateShift(a), Symbol('par')), () => port.evaluateStars(port.evaluateShift(b), Symbol('par')), () => 'evaluateStars(Symbol)');
+    // BAD_WAVES[8] has no tip: createRun accepts it and the preview's tip is null.
+    if (a) same(port.getShiftPreview(b, 1), api.getShiftPreview(a, 1), () => `createRun ${JSON.stringify(cfg)}: preview`);
   }
   SETUPS.forEach((setup, i) => {
     const [a, b] = sameCall(() => createInitialState(setup, { capBeat: 12 }), () => port.createBelt({ ...setup, capBeat: 12 }), () => `setup ${i}`);
@@ -621,7 +656,7 @@ export const ENGINE_RULES = [
   ['the run is survived after the last shift', '} else if (run.shiftNumber >= run.config.shiftCount) {', '} else if (run.shiftNumber > run.config.shiftCount) {'],
   ['summaries record the shift', 'run.history.push(Object.freeze(summary));', ''],
   // Shop and defenders (D1-D5)
-  ['shop closed outside the shop', "if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };", ''],
+  ['shop closed outside the shop', "if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };\n  if (defender !== 'secondRiveter' && ", "if (defender !== 'secondRiveter' && "],
   ['unknown defenders refused', "    return { ok: false, reason: 'unknown_defender' };", "    return { ok: false, reason: 'not_enough_bolts' };"],
   ['each defender once', "if (owned) return { ok: false, reason: 'already_owned' };", ''],
   ['door plate at most twice', 'owned = run.defenders.doorPlates >= DOOR_PLATE_COSTS.length;', 'owned = false;'],
@@ -630,8 +665,9 @@ export const ENGINE_RULES = [
   ['prices checked', "if (run.wallet < cost) return { ok: false, reason: 'not_enough_bolts' };", ''],
   ['prices paid', 'run.wallet -= cost;', ''],
   ['second riveter is placed', 'if (second !== null && cells.indexOf(second) === -1) cells.push(second);', ''],
-  ['second riveter only on secondRiveterCells', 'cfg.secondRiveterCells.indexOf(cell) === -1 ||', 'false ||'],
-  ['second riveter not on a riveter', ' || cfg.riveterCells.indexOf(cell) !== -1) {', ') {'],
+  // buyDefender's cell check (indented one level deeper than moveDefender's).
+  ['second riveter only on secondRiveterCells', "cfg.secondRiveterCells.indexOf(cell) === -1 || cfg.riveterCells.indexOf(cell) !== -1) {\n      return", "cfg.riveterCells.indexOf(cell) !== -1) {\n      return"],
+  ['second riveter not on a riveter', " || cfg.riveterCells.indexOf(cell) !== -1) {\n      return", ") {\n      return"],
   ['chute net saves a scrapped bolt', 'if (run.defenders.chuteNet && s.counters.scraps > 0 && s.chuteNetBanks === 0) {', 'if (false) {'],
   ['chute net needs a scrap', 'if (run.defenders.chuteNet && s.counters.scraps > 0 && s.chuteNetBanks === 0) {', 'if (run.defenders.chuteNet && s.chuteNetBanks === 0) {'],
   ['door plate adds a heart', 'run.hearts = Math.min(run.heartCapacity, run.hearts + 1);', ''],
@@ -646,7 +682,8 @@ export const ENGINE_RULES = [
   ['three stars at par', 'if (hasPar && banked >= (threeStarBolts as number)) stars = 3;', ''],
   ['stars need no breach', 'if (noBreach) {', 'if (true) {'],
   ['chute-net saves count for stars', 'const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);', 'const banked = shiftResult.banks;'],
-  ['bad parBolts refused', '    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);\n', ''],
+  ['bad parBolts refused', '    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);\n', ''],
+  ['tips are one line', "    } else if (/[\\r\\n]/.test(shift.tip as string)) {\n      errors.push(`${at}.tip must be one line (no line breaks)`);\n    }", '    }'],
   // Retry (D6)
   ['retry restores hearts', 'run.hearts = start.hearts;', ''],
   ['retry restores heart capacity', 'run.heartCapacity = start.heartCapacity;', ''],
@@ -654,6 +691,21 @@ export const ENGINE_RULES = [
   ['retry restores the score', 'run.score = start.score;', ''],
   ['retry restores defenders', 'run.defenders = { ...start.defenders };', ''],
   ['retry forgets the replayed shift', 'run.history = run.history.filter((h) => h.shiftNumber < run.shiftNumber);', ''],
+  // Moving the second riveter (D3)
+  ['moves only in the shop', "  if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };\n  if (defender !== 'secondRiveter')", "  if (defender !== 'secondRiveter')"],
+  ['only the second riveter moves', "if (defender !== 'secondRiveter') return { ok: false, reason: 'unknown_defender' };", ''],
+  ['moving needs the riveter', "if (run.defenders.secondRiveterCell === null) return { ok: false, reason: 'not_owned' };", ''],
+  ['moves only onto secondRiveterCells', "if (cell === undefined || cfg.secondRiveterCells.indexOf(cell) === -1 || cfg.riveterCells.indexOf(cell) !== -1) {\n    return { ok: false, reason: 'invalid_cell' };\n  }\n  run.defenders.secondRiveterCell = cell;\n  return { ok: true };", "if (cell === undefined || cfg.riveterCells.indexOf(cell) !== -1) {\n    return { ok: false, reason: 'invalid_cell' };\n  }\n  run.defenders.secondRiveterCell = cell;\n  return { ok: true };"],
+  ['moves not onto a fixed riveter', "cfg.secondRiveterCells.indexOf(cell) === -1 || cfg.riveterCells.indexOf(cell) !== -1) {\n    return { ok: false, reason: 'invalid_cell' };\n  }\n  run.defenders.secondRiveterCell = cell;\n  return { ok: true };", "cfg.secondRiveterCells.indexOf(cell) === -1) {\n    return { ok: false, reason: 'invalid_cell' };\n  }\n  run.defenders.secondRiveterCell = cell;\n  return { ok: true };"],
+  ['a move takes effect', "  run.defenders.secondRiveterCell = cell;\n  return { ok: true };\n}\n\nexport interface ShiftPreview", "  return { ok: true };\n}\n\nexport interface ShiftPreview"],
+  // Shift preview and tips
+  ['preview lists the raiders', "if (e.type === 'raider') raiders.push(e.hp as number);", "if (e.type === 'raider') raiders.unshift(e.hp as number);"],
+  ['preview counts the bolts', '    else bolts += 1;', '    else bolts += 0;'],
+  ['preview gives the tip', "tip: shift.tip === undefined ? null : shift.tip };", 'tip: null };'],
+  ['preview refuses bad shift numbers', 'shiftNumber < 1 || shiftNumber > shifts.length) {', 'shiftNumber < 1) {'],
+  ['tips are required in wave data', "if (requireTip) errors.push(`${at}.tip is required`);", ''],
+  ['tips are at most 60 characters', 'Array.from(shift.tip as string).length > TIP_MAX_LENGTH', '(shift.tip as string).length > TIP_MAX_LENGTH'],
+  ['createRun accepts shifts without a tip', 'const errors = validateWaves(waves, { requireTip: false });', 'const errors = validateWaves(waves);'],
 ];
 
 /** Run the comparisons against a module; returns the first mismatch, or null. */

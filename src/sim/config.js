@@ -22,7 +22,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   secondRiveterCells: Object.freeze([1, 2, 4, 5]),
   // The door plate can be bought twice: the first costs doorPlate, the second
   // secondDoorPlate.
-  costs: Object.freeze({ secondRiveter: 8, chuteNet: 5, doorPlate: 6, secondDoorPlate: 9 }),
+  costs: Object.freeze({ secondRiveter: 8, chuteNet: 3, doorPlate: 6, secondDoorPlate: 9 }),
   // Overtime (P1, not built yet): after shift 5 the same shifts replay with
   // every raider at +overtimeHpBonus HP (never above OVERTIME_HP_CAP) and a
   // beat of overtimeBeatMs. Wave data keeps raiders at 2 to 4 HP.

@@ -4,18 +4,23 @@
 
 export const RAIDER_HP_MIN = 2;
 export const RAIDER_HP_MAX = 4;
+// A shift's tip is shown before the shift starts (getShiftPreview).
+export const TIP_MAX_LENGTH = 60;
 
 const ENTRY_KEYS = new Set(['beat', 'type', 'hp', 'id']);
-const SHIFT_KEYS = new Set(['id', 'note', 'parBolts', 'entries']);
+const SHIFT_KEYS = new Set(['id', 'note', 'tip', 'parBolts', 'entries']);
 const ROOT_KEYS = new Set(['version', 'shifts']);
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * @param {unknown} waves
+ * @param {{requireTip?: boolean}} [options]  Every shift needs a tip unless
+ *   requireTip is false (createRun passes false, so tools can run synthetic
+ *   shifts; a tip that is present is always checked).
  * @returns {string[]} problems; empty when the waves are valid
  */
-export function validateWaves(waves) {
+export function validateWaves(waves, { requireTip = true } = {}) {
   const errors = [];
   if (!isPlainObject(waves)) {
     return ['waves must be an object'];
@@ -39,6 +44,13 @@ export function validateWaves(waves) {
     }
     if (typeof shift.id !== 'string' || shift.id === '') errors.push(`${at}.id must be a non-empty string`);
     if (shift.note !== undefined && typeof shift.note !== 'string') errors.push(`${at}.note must be a string`);
+    if (shift.tip === undefined) {
+      if (requireTip) errors.push(`${at}.tip is required`);
+    } else if (typeof shift.tip !== 'string' || shift.tip === '' || [...shift.tip].length > TIP_MAX_LENGTH) {
+      errors.push(`${at}.tip must be a non-empty string of at most ${TIP_MAX_LENGTH} characters`);
+    } else if (/[\r\n]/.test(shift.tip)) {
+      errors.push(`${at}.tip must be one line (no line breaks)`);
+    }
     if (shift.parBolts !== undefined && (!Number.isInteger(shift.parBolts) || shift.parBolts < 0)) {
       errors.push(`${at}.parBolts must be an integer >= 0`);
     }

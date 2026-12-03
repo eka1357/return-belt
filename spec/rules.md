@@ -165,10 +165,21 @@ cell from `secondRiveterCells` ([1, 2, 4, 5]), from the next shift on. Any other
 cell is refused (`invalid_cell`).
 [`[defender] second riveter: costs 8, goes on a chosen cell in {1,2,4,5}, hits raiders there, bought once`]
 
-**D4. Chute net** (`costs.chuteNet`, 5): at the end of each shift with at least
+**D3a. Moving the second riveter.** `moveDefender(state, 'secondRiveter', { cell })`
+moves an owned second riveter in the shop, for free, as often as you like, from
+the next shift on. The cell must be in `secondRiveterCells` and not a fixed
+riveter cell; moving it onto the cell it is on is allowed and changes nothing.
+It returns `{ ok: true }` or `{ ok: false, reason }` like `buyDefender`, and a
+refused move changes nothing. Reasons, checked in this order: `shop_closed`
+(not in the shop), `unknown_defender` (any defender but the second riveter:
+nothing else has a cell), `not_owned`, `invalid_cell`. Retry shift (D6) puts
+the riveter back on the cell the retried shift started with.
+[`[defender] moveDefender moves the second riveter to another allowed cell in the shop, for free`, `[defender] moveDefender refuses, changing nothing: shop_closed, unknown_defender, not_owned, invalid_cell`, `[session] retryShift puts a moved second riveter back on the cell its shift started with`, all in `test/shop-api.test.mjs`]
+
+**D4. Chute net** (`costs.chuteNet`, 3; 5 until Dec 2): at the end of each shift with at least
 one scrapped bolt, banks one bolt (+1 wallet, +1 score), reported as
 `chuteNetBanks`.
-[`[defender] chute net: costs 5, banks the first scrapped bolt of each shift at shift end`]
+[`[defender] chute net: costs 3, banks the first scrapped bolt of each shift at shift end`]
 
 **D5. Door plate** (`costs.doorPlate`, 6; the second `costs.secondDoorPlate`,
 9): buyable twice. Each plate gives +1 max heart and +1 current heart at once.
@@ -180,8 +191,19 @@ Current hearts never exceed max hearts. Defenders record plates bought as
 
 **D6. Retry shift.** `retryShift` restores hearts, max hearts, wallet, score and
 defenders to their values at the start of the current shift and replays it from
-beat 0.
-[`[session] retryShift restores hearts, wallet, score and defenders to the start of the shift`]
+beat 0. Defenders include the second riveter's cell, so a move made after the
+shift started is undone (D3a).
+[`[session] retryShift restores hearts, wallet, score and defenders to the start of the shift`, `[session] retryShift puts a moved second riveter back on the cell its shift started with`]
+
+**D8. Shift preview.** `getShiftPreview(state, shiftNumber)` describes a shift of
+the run's own wave set for the screen before it: `{ shiftNumber, raiders, bolts,
+tip }`, where `raiders` is each raider's HP in arrival order, `bolts` the number
+of bolt entries and `tip` the shift's tip. It is pure (the run is unchanged and
+the arrays are copies), works in any phase for any shift from 1 to the number
+of shifts, and throws `RangeError` for anything else, non-numbers such as a
+Symbol included (never a `TypeError`). `tip` is `null` only for
+synthetic waves without one (see Tips).
+[`[preview] getShiftPreview lists the raiders' HP in arrival order, the bolt count and the tip, from the run's own wave set`, `[preview] getShiftPreview is pure: any phase, any shift, the run unchanged; bad shift numbers throw`, `[preview] getShiftPreview throws RangeError, never TypeError, for any shift number that is not an integer from 1 to shiftCount (Codex, PR #19)`, all in `test/shop-api.test.mjs`]
 
 **D7. Determinism.** The same waves, config, tap schedule and shop choices always
 give the same beat logs and results. The rules use no randomness; the `seed`
@@ -216,9 +238,12 @@ shift 3, one Brute (4 HP) in shift 5. No two entries share a beat. Each shift's
 breach. Bolt decisions come from drop timing: bolts fall due at the loader
 when the obvious reverse would scrap them.
 - Shift 1 teaches: tapping right after a raider passes the riveter reaches par.
+  It lasts about 22 beats at par (22 in both sets; 31 and 32 before Dec 2):
+  the second raider comes six or seven beats after the first.
+  [`[data] data/waves.json: shift 1 lasts about 22 beats at par (20 to 24)`, the same for `data/waves-b.json`]
 - Shifts 2 to 5: par needs at least one tap and no baseline bot reaches it.
 - Par through shift 4 is 21 bolts, enough for the second riveter, the chute
-  net and one door plate (19). 60% of it (12) buys at least one of them.
+  net and one door plate (17). 60% of it (12) buys at least one of them.
 - The chute net changes par (fewer taps) on shifts 3 to 5. The second riveter
   changes par on every shift, and its cell matters: cells 1 and 2 are best on
   shifts 3 and 4, cells 4 and 5 on shift 5, so no cell is best everywhere.
@@ -232,6 +257,19 @@ plays one set throughout (decided Dec 2): the first run plays set A, each New
 run alternates between A and B, and Retry shift replays the shift from the same
 set, so a player can master it for stars. The run API plays whichever wave set
 it is given; the game chooses the set.
+
+**Tips.** Every shift has a required `tip`: one line (no line feed or carriage return) of at
+most 60 characters (counted as Unicode code points) shown before the shift (`getShiftPreview`).
+Both sets carry the same five tips:
+1. "Reverse right after a raider passes the riveter."
+2. "Bolts near the chute get scrapped. Check the loader first."
+3. "One step past the riveter, a reverse can hit twice."
+4. "Line up two raiders, then one reverse hits both."
+5. "A 4-HP Brute is coming. Use everything you built."
+`validateWaves` requires the tip by default. `createRun` passes
+`{ requireTip: false }`, so a run (and the solver's setup shift) may use
+synthetic shifts without one; a tip that is present is always checked.
+[`[data] both wave sets carry the same five tips, each at most 60 characters`, `[data] every shift needs a tip of at most 60 characters; createRun alone accepts a shift without one`, `[data] a tip with a line break is refused by validateWaves and createRun (Codex, PR #19)`, `[data] shift 3's tip says "can hit twice": a Scrapper one step past the riveter dies on the first return hit, a Plated takes two (Codex, PR #19)`]
 The solver checks (par, bots, defenders, variants) run under `npm run test:full`;
 `npm test` checks the shifts' validity, threats and economy.
 [`[data] data/waves.json holds the five shifts: valid, accepted by createRun, threats as in the design brief`, `[data] data/waves.json: parBolts is the solver's par; par has no breach; no bot reaches par on shifts 2 to 5, where par needs a tap; "after riveter" reaches par on shift 1`, `[data] data/waves.json: par buys all three defenders by the shop after shift 4, and 60% of par buys one`, `[data] the second riveter and the chute net each change par on some shift, and no riveter cell is best on every shift`, `[data] each shift in data/waves-b.json is a second variant of the same shift in data/waves.json: same raiders and bolts, different beats, the same par with no defender, with the chute net and with the second riveter on each cell`]
@@ -270,7 +308,7 @@ with the hold, boarding, movement, hits, breaches, scrap and bank, cap, end
 check, stopOnBreach), the countdown projection (`getNextLoadInfo`), the shift
 outcome, config and wave validation, ID assignment, and the run API (`createRun`,
 `stepRun` for api.js `stepBeat`, `runShift`, `evaluateShift`, `buyDefender`,
-`startNextShift`, `retryShift`), with the Dec 1 decisions: two door plates and
+`startNextShift`, `retryShift`, `moveDefender`, `getShiftPreview`), with the Dec 1 decisions: two door plates and
 `heartCapacity`, `parBolts` and stars (`evaluateStars`), and the Overtime config
 keys. Not ported: the `free_toggle` diagnostic mode. It must give the same beat
 log, countdown, outcome, run state and stars as the engine; a rule change here
@@ -279,8 +317,9 @@ every beat on all eight encounters (with engine defaults and with the harness
 cap and stop-on-breach) and four capped wave belts, on every shift of
 `data/waves.json` under all 30 defender loadouts (second riveter on no cell or
 each allowed cell, chute net or not, 0 to 2 door plates) with a retry after
-each schedule, and on whole runs over a five-shift test wave set with purchases
-and retries, checking stars at every step.
+each schedule, and on whole runs over a five-shift test wave set with purchases, moves of the
+second riveter, shift previews and retries, checking stars at every step. It
+validates waves (with and without a required tip) like `validateWaves`.
 
 `npm test` runs these comparisons on small seeded samples. `npm run test:full`
 runs the full sizes: every 10-beat tap schedule plus 10,000 random complete
@@ -322,7 +361,7 @@ per run with `createRun(config, …)`.
 | `shopAfterShifts` | [1, 2, 3, 4] | Shifts followed by a shop |
 | `secondRiveterCells` | [1, 2, 4, 5] | Allowed cells for the second riveter |
 | `costs.secondRiveter` | 8 | Bolts |
-| `costs.chuteNet` | 5 | Bolts |
+| `costs.chuteNet` | 3 | Bolts (5 until Dec 2) |
 | `costs.doorPlate` | 6 | Bolts, first door plate |
 | `costs.secondDoorPlate` | 9 | Bolts, second door plate |
 | `overtimeHpBonus` | 1 | Overtime (P1): HP added to every raider at run time, total capped at `OVERTIME_HP_CAP` (5) |
@@ -330,9 +369,10 @@ per run with `createRun(config, …)`.
 
 Raider HP (2 to 4) belongs to the wave format, not config: see
 `data/waves.schema.json` and `validateWaves` in `src/sim/waves.js`. The two
-accept and reject the same data; the exceptions are beat order (strictly
-increasing) and unique entry IDs within a shift, which JSON Schema cannot
-express, so only `validateWaves` checks them.
+accept and reject the same data, including the required `tip` of at most 60
+characters; the exceptions are beat order (strictly increasing), unique entry
+IDs within a shift and `parBolts` at most the shift's bolt entries, which JSON
+Schema cannot express, so only `validateWaves` checks them.
 [`[data] waves.schema.json and validateWaves agree on every good and bad sample` and `[data] validateWaves names the unknown root property and the non-string note`, both in `test/waves-schema.test.mjs`]
 
 ## Open questions (choices made until decided)

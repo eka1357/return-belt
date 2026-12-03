@@ -56,6 +56,12 @@ function checkSchema(v, schema = SCHEMA) {
       case 'minLength':
         if (typeof v === 'string' && [...v].length < schema.minLength) return false;
         break;
+      case 'pattern':
+        if (typeof v === 'string' && !new RegExp(schema.pattern, 'u').test(v)) return false;
+        break;
+      case 'maxLength':
+        if (typeof v === 'string' && [...v].length > schema.maxLength) return false;
+        break;
       case 'minItems':
         if (Array.isArray(v) && v.length < schema.minItems) return false;
         break;
@@ -100,20 +106,23 @@ function checkSchema(v, schema = SCHEMA) {
 
 // ---------- samples ----------
 
-const shift = (entries, extra = {}) => ({ id: 's1', entries, ...extra });
+const shift = (entries, extra = {}) => ({ id: 's1', tip: 'A tip.', entries, ...extra });
 const waves = (...shifts) => ({ version: 1, shifts });
 const raider = (beat, hp = 2) => ({ beat, type: 'raider', hp });
 const bolt = (beat) => ({ beat, type: 'bolt' });
 
 const GOOD = {
   'the shipped data/waves.json': readJson('data/waves.json'),
+  'the shipped data/waves-b.json': readJson('data/waves-b.json'),
+  'a tip of exactly 60 characters': waves(shift([bolt(1)], { tip: 'x'.repeat(60) })),
+  'a 60-character tip with an emoji (counted as one character)': waves(shift([bolt(1)], { tip: '🔧' + 'x'.repeat(59) })),
   'one bolt': waves(shift([bolt(1)])),
   'raiders of every HP, a bolt, ids and a note': waves(
     shift([raider(1, 2), { ...raider(3, 3), id: 'r3' }, raider(5, 4), { ...bolt(9), id: 'b' }], { note: 'n' }),
   ),
   'an empty shift': waves(shift([])),
   'an empty note': waves(shift([bolt(1)], { note: '' })),
-  'several shifts': waves(shift([bolt(1)]), { id: 's2', entries: [raider(2)] }),
+  'several shifts': waves(shift([bolt(1)]), { id: 's2', tip: 'Another tip.', entries: [raider(2)] }),
   'parBolts 0': waves(shift([bolt(1)], { parBolts: 0 })),
   'parBolts equal to the bolt entries': waves(shift([bolt(1), raider(2), bolt(3)], { parBolts: 2 })),
 };
@@ -131,13 +140,21 @@ const BAD = {
   'no shifts': waves(),
   'shift is an array': waves([]),
   'shift is null': waves(null),
-  'shift missing id': waves({ entries: [] }),
+  'shift missing id': waves({ tip: 't', entries: [] }),
+  'shift missing tip': waves({ id: 's1', entries: [] }),
+  'tip empty': waves(shift([], { tip: '' })),
+  'tip of 61 characters': waves(shift([], { tip: 'x'.repeat(61) })),
+  'tip a number': waves(shift([], { tip: 7 })),
+  'tip null': waves(shift([], { tip: null })),
+  'tip with a line feed (Codex, PR #19)': waves(shift([], { tip: 'line one\nline two' })),
+  'tip with a carriage return': waves(shift([], { tip: 'line one\rline two' })),
+  'tip of only a line break': waves(shift([], { tip: '\n' })),
   'shift id empty': waves(shift([], { id: '' })),
   'shift id a number': waves(shift([], { id: 3 })),
   'note not a string': waves(shift([], { note: 42 })),
   'note null': waves(shift([], { note: null })),
   'unknown shift property': waves(shift([], { speed: 2 })),
-  'entries missing': waves({ id: 's1' }),
+  'entries missing': waves({ id: 's1', tip: 't' }),
   'entries not an array': waves(shift({})),
   'entry is an array': waves(shift([[]])),
   'entry is null': waves(shift([null])),
@@ -192,4 +209,12 @@ test('[data] waves.schema.json and validateWaves agree on every good and bad sam
 test('[data] validateWaves names the unknown root property and the non-string note', () => {
   assert.match(validateWaves({ ...waves(shift([])), extra: true }).join(), /unknown key "extra"/);
   assert.match(validateWaves(waves(shift([], { note: 42 }))).join(), /note must be a string/);
+});
+
+test('[data] every shift needs a tip of at most 60 characters; createRun alone accepts a shift without one', () => {
+  assert.match(validateWaves(waves({ id: 's1', entries: [] })).join(), /shifts\[0\]\.tip is required/);
+  assert.match(validateWaves(waves(shift([], { tip: 'x'.repeat(61) }))).join(), /tip must be a non-empty string of at most 60 characters/);
+  assert.deepEqual(validateWaves(waves({ id: 's1', entries: [] }), { requireTip: false }), []);
+  // A tip that is present is checked even when it is not required.
+  assert.notDeepEqual(validateWaves(waves(shift([], { tip: '' })), { requireTip: false }), []);
 });

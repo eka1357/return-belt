@@ -3,19 +3,21 @@
   "shifts": [
     {
       "id": "shift-1",
-      "note": "Teaching shift. Two Scrappers far apart, three bolts clear of any pulse. Tapping right after a raider passes the riveter reaches par.",
+      "note": "Teaching shift, about 22 beats. Two Scrappers six beats apart, three bolts clear of any pulse. Tapping right after a raider passes the riveter reaches par.",
+      "tip": "Reverse right after a raider passes the riveter.",
       "parBolts": 3,
       "entries": [
         { "beat": 1, "type": "raider", "hp": 2 },
-        { "beat": 9, "type": "bolt" },
-        { "beat": 14, "type": "raider", "hp": 2 },
-        { "beat": 22, "type": "bolt" },
-        { "beat": 26, "type": "bolt" }
+        { "beat": 3, "type": "bolt" },
+        { "beat": 7, "type": "raider", "hp": 2 },
+        { "beat": 13, "type": "bolt" },
+        { "beat": 17, "type": "bolt" }
       ]
     },
     {
       "id": "shift-2",
       "note": "Three Scrappers. Bolts are due at the loader when the first two raiders would be reversed right after the riveter, so that early pulse scraps one.",
+      "tip": "Bolts near the chute get scrapped. Check the loader first.",
       "parBolts": 5,
       "entries": [
         { "beat": 3, "type": "raider", "hp": 2 },
@@ -31,6 +33,7 @@
     {
       "id": "shift-3",
       "note": "Two Scrappers, two Plated. Bolt drops crowd the second Scrapper's natural pulse.",
+      "tip": "One step past the riveter, a reverse can hit twice.",
       "parBolts": 6,
       "entries": [
         { "beat": 3, "type": "raider", "hp": 2 },
@@ -48,6 +51,7 @@
     {
       "id": "shift-4",
       "note": "Five mixed raiders, two Plated close together (beats 27 and 29).",
+      "tip": "Line up two raiders, then one reverse hits both.",
       "parBolts": 7,
       "entries": [
         { "beat": 2, "type": "raider", "hp": 2 },
@@ -67,6 +71,7 @@
     {
       "id": "shift-5",
       "note": "Five mixed raiders, the Brute last but one (beat 38), eight bolts. A second riveter on cell 4 or 5 saves a tap here that cells 1 and 2 cannot.",
+      "tip": "A 4-HP Brute is coming. Use everything you built.",
       "parBolts": 8,
       "entries": [
         { "beat": 3, "type": "raider", "hp": 2 },

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createRun, DEFAULT_CONFIG, validateWaves } from '../src/sim/api.js';
+import { createRun, DEFAULT_CONFIG, runShift, validateWaves } from '../src/sim/api.js';
 import { analyze, compare, solve } from '../tools/solver.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,6 +57,16 @@ for (const rel of WAVE_SETS) {
         for (const [bot, score] of Object.entries(rows)) assert.notEqual(compare(score, par), 0, `shift ${n}: ${bot} reaches par`);
       }
     });
+  });
+
+  test(`[data] ${rel}: shift 1 lasts about 22 beats at par (20 to 24)`, { skip: fullOnly }, () => {
+    const shift = readJson(rel).shifts[0];
+    const { par } = analysisOf(rel, 0);
+    const run = createRun({ shiftCount: 1 }, { version: 1, shifts: [shift] }, 0);
+    const taps = new Set(par.schedule);
+    const summary = runShift(run, (_, beat) => taps.has(beat));
+    assert.equal(summary.banks, par.banks, 'the replay reaches par');
+    assert.ok(summary.beats >= 20 && summary.beats <= 24, `shift 1 lasts ${summary.beats} beats`);
   });
 
   test(`[data] ${rel}: par buys all three defenders by the shop after shift 4, and 60% of par buys one`, () => {

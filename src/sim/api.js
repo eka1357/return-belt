@@ -42,7 +42,7 @@ export { validateWaves } from './waves.js';
 /**
  * @typedef {object} DefenderCosts
  * @property {number} [secondRiveter=8]
- * @property {number} [chuteNet=5]
+ * @property {number} [chuteNet=3]
  * @property {number} [doorPlate=6]        First door plate.
  * @property {number} [secondDoorPlate=9]  Second door plate.
  */
@@ -62,6 +62,7 @@ export { validateWaves } from './waves.js';
  * @typedef {object} WaveShift
  * @property {string} id
  * @property {string} [note]
+ * @property {string} tip                One line shown before the shift (at most 60 characters).
  * @property {number} [parBolts]         Bolts banked in the solver's best no-defender result (S1).
  * @property {WaveEntry[]} entries       Sorted by beat, strictly increasing.
  */
@@ -244,7 +245,9 @@ function finishShift(run) {
  */
 export function createRun(config, waves, seed) {
   const cfg = resolveConfig(config || {});
-  const errors = validateWaves(waves);
+  // Tips are required in shipped wave data (validateWaves' default), but a run
+  // may use synthetic shifts without one (the solver's setup shift).
+  const errors = validateWaves(waves, { requireTip: false });
   if (errors.length) throw new RangeError(`Invalid waves: ${errors.join('; ')}`);
   if (waves.shifts.length !== cfg.shiftCount) {
     throw new RangeError(`waves has ${waves.shifts.length} shifts but config.shiftCount is ${cfg.shiftCount}`);
@@ -388,6 +391,65 @@ export function buyDefender(state, defender, options = {}) {
 }
 
 /**
+ * Move an owned defender while the run is in the shop. Only the second riveter
+ * moves; moving is free. The new cell must be one of config.secondRiveterCells
+ * and not a fixed riveter cell. Moving it to the cell it is on is allowed and
+ * changes nothing. retryShift puts it back on the cell its shift started with.
+ * Reasons, checked in this order: shop_closed, unknown_defender (anything but
+ * 'secondRiveter'), not_owned, invalid_cell.
+ *
+ * @param {RunState} state
+ * @param {'secondRiveter'} defender
+ * @param {{cell: number}} options
+ * @returns {{ok: true} | {ok: false, reason: string}}
+ */
+export function moveDefender(state, defender, options = {}) {
+  const run = state;
+  const cfg = run.config;
+  if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };
+  if (defender !== 'secondRiveter') return { ok: false, reason: 'unknown_defender' };
+  if (run.defenders.secondRiveterCell === null) return { ok: false, reason: 'not_owned' };
+  const cell = (options || {}).cell;
+  if (!cfg.secondRiveterCells.includes(cell) || cfg.riveterCells.includes(cell)) {
+    return { ok: false, reason: 'invalid_cell' };
+  }
+  run.defenders.secondRiveterCell = cell;
+  return { ok: true };
+}
+
+/**
+ * @typedef {object} ShiftPreview
+ * @property {number} shiftNumber
+ * @property {number[]} raiders  HP of each raider, in arrival order.
+ * @property {number} bolts      Bolt entries in the shift.
+ * @property {string|null} tip   The shift's tip; null only for synthetic waves without one.
+ */
+
+/**
+ * What a shift holds, from the run's own wave set, for the screen before it.
+ * Pure: reads the run and changes nothing. Throws RangeError unless shiftNumber
+ * is an integer from 1 to the number of shifts.
+ *
+ * @param {RunState} state
+ * @param {number} shiftNumber  1-based.
+ * @returns {ShiftPreview}
+ */
+export function getShiftPreview(state, shiftNumber) {
+  const shifts = state.waves.shifts;
+  if (!Number.isInteger(shiftNumber) || shiftNumber < 1 || shiftNumber > shifts.length) {
+    // String() never throws (a template literal throws on a Symbol).
+    throw new RangeError(`shiftNumber must be an integer from 1 to ${shifts.length}, not ${String(shiftNumber)}`);
+  }
+  const shift = shifts[shiftNumber - 1];
+  return {
+    shiftNumber,
+    raiders: shift.entries.filter((e) => e.type === 'raider').map((e) => e.hp),
+    bolts: shift.entries.filter((e) => e.type === 'bolt').length,
+    tip: shift.tip === undefined ? null : shift.tip,
+  };
+}
+
+/**
  * Leave the shop and start the next shift.
  *
  * @param {RunState} state
@@ -446,7 +508,7 @@ export function retryShift(state) {
 export function evaluateStars(shiftResult, parBolts) {
   const hasPar = parBolts !== null && parBolts !== undefined;
   if (hasPar && (!Number.isInteger(parBolts) || parBolts < 0)) {
-    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);
+    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);
   }
   const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);
   const noBreach = shiftResult.breaches === 0;

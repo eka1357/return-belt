@@ -3,19 +3,21 @@
   "shifts": [
     {
       "id": "shift-1b",
-      "note": "Variant B of shift 1, same par (3 bolts, 2 taps). Two Scrappers far apart, three bolts clear of any pulse; tapping right after a raider passes the riveter reaches par.",
+      "note": "Variant B of shift 1, same par (3 bolts, 2 taps), about 22 beats. Two Scrappers seven beats apart, three bolts clear of any pulse; tapping right after a raider passes the riveter reaches par.",
+      "tip": "Reverse right after a raider passes the riveter.",
       "parBolts": 3,
       "entries": [
         { "beat": 3, "type": "raider", "hp": 2 },
-        { "beat": 11, "type": "bolt" },
-        { "beat": 14, "type": "bolt" },
-        { "beat": 19, "type": "raider", "hp": 2 },
-        { "beat": 27, "type": "bolt" }
+        { "beat": 5, "type": "bolt" },
+        { "beat": 9, "type": "bolt" },
+        { "beat": 10, "type": "raider", "hp": 2 },
+        { "beat": 17, "type": "bolt" }
       ]
     },
     {
       "id": "shift-2b",
       "note": "Variant B of shift 2, same par (5 bolts, 3 taps). Three Scrappers; a bolt is due at the loader when the reverse right after the riveter would scrap it.",
+      "tip": "Bolts near the chute get scrapped. Check the loader first.",
       "parBolts": 5,
       "entries": [
         { "beat": 2, "type": "raider", "hp": 2 },
@@ -31,6 +33,7 @@
     {
       "id": "shift-3b",
       "note": "Variant B of shift 3, same par (6 bolts, 5 taps). Two Scrappers, two Plated; a second riveter on cell 1 or 2 beats cell 4 or 5, as in shift 3.",
+      "tip": "One step past the riveter, a reverse can hit twice.",
       "parBolts": 6,
       "entries": [
         { "beat": 3, "type": "raider", "hp": 2 },
@@ -48,6 +51,7 @@
     {
       "id": "shift-4b",
       "note": "Variant B of shift 4, same par (7 bolts, 7 taps). Five mixed raiders, two Plated close together (beats 15 and 18).",
+      "tip": "Line up two raiders, then one reverse hits both.",
       "parBolts": 7,
       "entries": [
         { "beat": 1, "type": "raider", "hp": 2 },
@@ -67,6 +71,7 @@
     {
       "id": "shift-5b",
       "note": "Variant B of shift 5, same par (8 bolts, 8 taps). Five mixed raiders including the Brute (beat 27); a second riveter on cell 4 or 5 saves a tap, as in shift 5.",
+      "tip": "A 4-HP Brute is coming. Use everything you built.",
       "parBolts": 8,
       "entries": [
         { "beat": 1, "type": "raider", "hp": 2 },

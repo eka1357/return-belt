@@ -104,7 +104,7 @@ export const DEFAULT_BELT_CONFIG: BeltConfig = {
   capExtraBeats: 20,
   shopAfterShifts: [1, 2, 3, 4],
   secondRiveterCells: [1, 2, 4, 5],
-  costs: { secondRiveter: 8, chuteNet: 5, doorPlate: 6, secondDoorPlate: 9 },
+  costs: { secondRiveter: 8, chuteNet: 3, doorPlate: 6, secondDoorPlate: 9 },
   overtimeHpBonus: 1,
   overtimeBeatMs: 900,
 };
@@ -801,6 +801,7 @@ export interface WaveEntry {
 export interface WaveShift {
   id: string;
   note?: string;
+  tip?: string; // required in data/waves.json (validateWaves); synthetic shifts may omit it
   parBolts?: number; // bolts banked in the solver's best no-defender result
   entries: WaveEntry[];
 }
@@ -821,8 +822,16 @@ function hasOwn(o: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(o, key);
 }
 
-/** The problems with a waves object, as waves.js reports them; empty when valid. */
-export function validateWaves(waves: unknown): string[] {
+/** A shift's tip, shown before the shift (getShiftPreview): at most this many characters. */
+export const TIP_MAX_LENGTH = 60;
+
+/**
+ * The problems with a waves object, as waves.js reports them; empty when valid.
+ * Every shift needs a tip unless requireTip is false (createRun passes false so
+ * synthetic shifts run); a tip that is present is always checked.
+ */
+export function validateWaves(waves: unknown, options: { requireTip?: boolean } = {}): string[] {
+  const requireTip = options.requireTip !== false;
   const errors: string[] = [];
   if (!isPlainObject(waves)) return ['waves must be an object'];
   const w = waves as { [key: string]: any };
@@ -843,10 +852,17 @@ export function validateWaves(waves: unknown): string[] {
       continue;
     }
     for (const key of Object.keys(shift)) {
-      if (key !== 'id' && key !== 'note' && key !== 'parBolts' && key !== 'entries') errors.push(`${at} has unknown key "${key}"`);
+      if (key !== 'id' && key !== 'note' && key !== 'tip' && key !== 'parBolts' && key !== 'entries') errors.push(`${at} has unknown key "${key}"`);
     }
     if (typeof shift.id !== 'string' || shift.id === '') errors.push(`${at}.id must be a non-empty string`);
     if (shift.note !== undefined && typeof shift.note !== 'string') errors.push(`${at}.note must be a string`);
+    if (shift.tip === undefined) {
+      if (requireTip) errors.push(`${at}.tip is required`);
+    } else if (typeof shift.tip !== 'string' || shift.tip === '' || Array.from(shift.tip as string).length > TIP_MAX_LENGTH) {
+      errors.push(`${at}.tip must be a non-empty string of at most ${TIP_MAX_LENGTH} characters`);
+    } else if (/[\r\n]/.test(shift.tip as string)) {
+      errors.push(`${at}.tip must be one line (no line breaks)`);
+    }
     const parOk = typeof shift.parBolts === 'number' && Number.isInteger(shift.parBolts);
     if (shift.parBolts !== undefined && (!parOk || shift.parBolts < 0)) errors.push(`${at}.parBolts must be an integer >= 0`);
     if (!Array.isArray(shift.entries)) {
@@ -1054,7 +1070,7 @@ function finishShift(run: RunState): void {
 /** Start a run: resolve the config, check the waves, start shift 1. Throws RangeError like api.js. */
 export function createRun(config: ConfigOverrides, waves: Waves, seed: number): RunState {
   const cfg = resolveConfig(config || {});
-  const errors = validateWaves(waves);
+  const errors = validateWaves(waves, { requireTip: false });
   if (errors.length) throw new RangeError(`Invalid waves: ${errors.join('; ')}`);
   if (waves.shifts.length !== cfg.shiftCount) {
     throw new RangeError(`waves has ${waves.shifts.length} shifts but config.shiftCount is ${cfg.shiftCount}`);
@@ -1171,6 +1187,47 @@ export function buyDefender(run: RunState, defender: string, options: { cell?: n
   return { ok: true };
 }
 
+/**
+ * Move the second riveter in the shop, for free, to another cell of
+ * secondRiveterCells that is not a fixed riveter cell. Reasons, in order:
+ * shop_closed, unknown_defender, not_owned, invalid_cell.
+ */
+export function moveDefender(run: RunState, defender: string, options: { cell?: number } = {}): BuyResult {
+  const cfg = run.config;
+  if (run.phase !== 'shop') return { ok: false, reason: 'shop_closed' };
+  if (defender !== 'secondRiveter') return { ok: false, reason: 'unknown_defender' };
+  if (run.defenders.secondRiveterCell === null) return { ok: false, reason: 'not_owned' };
+  const cell = (options || {}).cell;
+  if (cell === undefined || cfg.secondRiveterCells.indexOf(cell) === -1 || cfg.riveterCells.indexOf(cell) !== -1) {
+    return { ok: false, reason: 'invalid_cell' };
+  }
+  run.defenders.secondRiveterCell = cell;
+  return { ok: true };
+}
+
+export interface ShiftPreview {
+  shiftNumber: number;
+  raiders: number[]; // HP of each raider, in arrival order
+  bolts: number;
+  tip: string | null; // null only for synthetic waves without a tip
+}
+
+/** What a shift holds, from the run's own waves. Pure. Throws RangeError for a bad shift number. */
+export function getShiftPreview(run: RunState, shiftNumber: number): ShiftPreview {
+  const shifts = run.waves.shifts;
+  if (typeof shiftNumber !== 'number' || !Number.isInteger(shiftNumber) || shiftNumber < 1 || shiftNumber > shifts.length) {
+    throw new RangeError(`shiftNumber must be an integer from 1 to ${shifts.length}, not ${String(shiftNumber)}`);
+  }
+  const shift = shifts[shiftNumber - 1];
+  const raiders: number[] = [];
+  let bolts = 0;
+  for (const e of shift.entries) {
+    if (e.type === 'raider') raiders.push(e.hp as number);
+    else bolts += 1;
+  }
+  return { shiftNumber, raiders, bolts, tip: shift.tip === undefined ? null : shift.tip };
+}
+
 /** Leave the shop and start the next shift. */
 export function startNextShift(run: RunState): RunState {
   if (run.phase !== 'shop') throw new Error(`startNextShift needs phase "shop", not "${run.phase}"`);
@@ -1213,7 +1270,7 @@ export interface StarResult {
 export function evaluateStars(shiftResult: ShiftSummary, parBolts?: number | null): StarResult {
   const hasPar = parBolts !== null && parBolts !== undefined;
   if (hasPar && (!Number.isInteger(parBolts) || (parBolts as number) < 0)) {
-    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);
+    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);
   }
   const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);
   const noBreach = shiftResult.breaches === 0;
