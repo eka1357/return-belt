@@ -86,16 +86,33 @@ export function formatPlaytestReport(run) {
       : (run.lastActivityAtMs || Date.now()) - (run.startedAtMs || Date.now())
   );
   const minsText = `${(elapsedMs / 60000).toFixed(1)}m`;
-  lines.push(`End: ${endReason} | score ${endScore} | ${minsText}`);
+  const hasOvertimeEvent = (run.events || []).some((ev) => ev.overtime);
+  const endOvertime = run.ended ? Boolean(run.ended.playedOvertime) : hasOvertimeEvent;
+  const otSurvived = run.ended
+    ? (run.ended.overtimeSurvived || 0)
+    : (run.events || []).filter((ev) => ev.kind === 'shift' && ev.overtime && ev.endReason !== 'out_of_hearts').length;
+  const endParts = [`End: ${endReason}`, `score ${endScore}`];
+  if (endOvertime) {
+    endParts.push(`OT ${otSurvived}`);
+  }
+  endParts.push(minsText);
+  lines.push(endParts.join(' | '));
 
   for (const ev of run.events || []) {
     if (ev.kind === 'shift') {
-      const parText = ev.par !== null && ev.par !== undefined ? String(ev.par) : '-';
       const tapBeats = Array.isArray(ev.acceptedTapBeats) ? ev.acceptedTapBeats : [];
       const tapsText = tapBeats.length > 0 ? tapBeats.map((b) => `b${b}`).join(' ') : '-';
-      lines.push(
-        `S${ev.shift}#${ev.attempt} ${ev.set} | ${ev.banked}/${parText} bolts | ${ev.stars}* | br ${ev.breaches} sc ${ev.scraps} | ${ev.seconds}s`
-      );
+      if (ev.overtime) {
+        const otTag = `OT${ev.lap}.${ev.waveShiftNumber}${ev.attempt > 1 ? `#${ev.attempt}` : ''}`;
+        lines.push(
+          `${otTag} ${ev.set} | ${ev.banked} bolts | br ${ev.breaches} sc ${ev.scraps} | ${ev.seconds}s`
+        );
+      } else {
+        const parText = ev.par !== null && ev.par !== undefined ? String(ev.par) : '-';
+        lines.push(
+          `S${ev.shift}#${ev.attempt} ${ev.set} | ${ev.banked}/${parText} bolts | ${ev.stars}* | br ${ev.breaches} sc ${ev.scraps} | ${ev.seconds}s`
+        );
+      }
       lines.push(
         `  hit ${ev.hits} (2x:${ev.doubleHits} 3x:${ev.tripleHits}) | ${ev.acceptedTaps} ok ${ev.rejectedTaps} rej`
       );
@@ -105,7 +122,8 @@ export function formatPlaytestReport(run) {
         ev.walletEnd !== ev.walletStart ? `${ev.walletStart}->${ev.walletEnd}` : String(ev.walletStart);
       const actionsText = ev.actions.length > 0 ? ev.actions.join(', ') : 'none';
       const rivText = ev.riveterCell !== null && ev.riveterCell !== undefined ? `c${ev.riveterCell}` : '-';
-      lines.push(`Shop${ev.afterShift} | w ${walletText} | ${actionsText} | riv ${rivText}`);
+      const shopTag = ev.afterOvertime ? `Shop OT${ev.lap}.${ev.waveShiftNumber}` : `Shop${ev.afterShift}`;
+      lines.push(`${shopTag} | w ${walletText} | ${actionsText} | riv ${rivText}`);
     }
   }
 
@@ -195,7 +213,13 @@ class PlaytestLog {
     this.activeShop = null;
   }
 
-  startShiftAttempt({ setKey = 'day', shiftNumber }) {
+  startShiftAttempt({
+    setKey = 'day',
+    shiftNumber,
+    overtime = false,
+    lap = 0,
+    waveShiftNumber = shiftNumber,
+  }) {
     if (!this.run) {
       this.startRun({ setKey });
     }
@@ -208,6 +232,9 @@ class PlaytestLog {
     this.activeShift = {
       setKey,
       shift: shiftNumber,
+      overtime: Boolean(overtime),
+      lap: overtime ? lap : 0,
+      waveShiftNumber,
       attempt,
       startedAtMs: Date.now(),
       hits: 0,
@@ -278,9 +305,13 @@ class PlaytestLog {
       kind: 'shift',
       set: s.setKey,
       shift: s.shift,
+      overtime: s.overtime,
+      lap: s.lap,
+      waveShiftNumber: s.waveShiftNumber,
+      endReason: summary?.endReason || null,
       attempt: s.attempt,
       banked,
-      par: parBolts ?? null,
+      par: s.overtime ? null : (parBolts ?? null),
       breaches: summary?.breaches || 0,
       scraps: summary?.scraps || 0,
       hits,
@@ -290,7 +321,7 @@ class PlaytestLog {
       rejectedTaps,
       acceptedTapBeats,
       firstTapBeat,
-      stars,
+      stars: s.overtime ? 0 : stars,
       seconds,
     });
     this.run.latestScore = score !== null ? score : (summary?.scoreAfter ?? this.run.latestScore);
@@ -300,11 +331,21 @@ class PlaytestLog {
     this.persist();
   }
 
-  enterShop({ afterShift, wallet, riveterCell = null }) {
+  enterShop({
+    afterShift,
+    wallet,
+    riveterCell = null,
+    afterOvertime = false,
+    lap = 0,
+    waveShiftNumber = afterShift,
+  }) {
     if (!this.run) return;
     const entry = {
       kind: 'shop',
       afterShift,
+      afterOvertime: Boolean(afterOvertime),
+      lap: afterOvertime ? lap : 0,
+      waveShiftNumber,
       walletStart: wallet,
       walletEnd: wallet,
       actions: [],
@@ -334,7 +375,7 @@ class PlaytestLog {
     this.persist();
   }
 
-  finishRun({ reason, score }) {
+  finishRun({ reason, score, overtimeSurvived = 0, playedOvertime = false }) {
     if (!this.run) return;
     const now = Date.now();
     this.run.screenSize = getScreenSize();
@@ -343,6 +384,8 @@ class PlaytestLog {
     this.run.ended = {
       reason: reason || 'ended',
       score,
+      overtimeSurvived,
+      playedOvertime: Boolean(playedOvertime),
       elapsedMs: Math.max(0, now - this.run.startedAtMs),
     };
     this.persist();

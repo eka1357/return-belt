@@ -93,7 +93,7 @@ export function miniStarSvgMarkup(earned, size = 14) {
  * 2-HP Scrapper, 3-HP Plated, 4-5 HP Brute.
  */
 export function miniRaiderSvgMarkup(hp = 2, { compact = false } = {}) {
-  const count = Math.max(1, Math.min(9, Math.floor(hp)));
+  const count = Math.max(1, Math.floor(hp));
   const isPlated = count === 3;
   const isBrute = count >= 4;
   const bodyFill = count >= 5 ? '#B52D1A' : isBrute ? '#C93D26' : PALETTE.ember;
@@ -108,9 +108,12 @@ export function miniRaiderSvgMarkup(hp = 2, { compact = false } = {}) {
         : '';
 
     const badgeStroke = count >= 5 ? PALETTE.brass : PALETTE.ink;
-    return `<svg class="preview-raider-svg is-compact" viewBox="-11 -17 22 31" width="20" height="27" role="img" aria-label="${count} HP raider" data-hp="${count}">
+    const badgeFont = count >= 100 ? 9.5 : count >= 10 ? 11.4 : 13.6;
+    const badgeY = count >= 10 ? -5.6 : -4.8;
+    const widthAttr = compact ? 20 : 24;
+    return `<svg class="preview-raider-svg is-compact" viewBox="-11 -17 22 31" width="${widthAttr}" height="27" role="img" aria-label="${count} HP raider" data-hp="${count}" data-hp-display="number">
       <rect x="-9.5" y="-16" width="19" height="13" rx="3.8" fill="${PALETTE.slateDeep}" stroke="${badgeStroke}" stroke-width="1.8" />
-      <text x="0" y="-4.8" text-anchor="middle" fill="${PALETTE.bone}" font-size="13.6" font-weight="900">${count}</text>
+      <text x="0" y="${badgeY}" text-anchor="middle" fill="${PALETTE.bone}" font-size="${badgeFont}" font-weight="900">${count}</text>
       <rect x="-9" y="8" width="18" height="4.8" rx="2.4" fill="${PALETTE.slate}" stroke="${PALETTE.ink}" stroke-width="1.6" />
       <path d="M -9,8.5 L -9,2.5 C -9,-1 -5.8,-2.5 0,-2.5 C 5.8,-2.5 9,-1 9,2.5 L 9,8.5 Z" fill="${bodyFill}" stroke="${PALETTE.ink}" stroke-width="1.8" stroke-linejoin="round" />
       ${extraHead}
@@ -253,10 +256,10 @@ export function appendRaiderArt(
   { hp = 2, maxHp = 2, scale = 1, showPips = true, showShadow = true, hitFlash = false } = {}
 ) {
   const g = svgEl('g', scale === 1 ? {} : { transform: `scale(${scale.toFixed(3)})` }, parent);
-  const clampedMax = Math.max(1, Math.min(5, maxHp));
-  const clampedHp = Math.max(0, Math.min(clampedMax, hp));
-  const isPlated = clampedMax === 3;
-  const isBrute = clampedMax >= 4;
+  const totalMax = Math.max(1, Math.floor(maxHp));
+  const currentHp = Math.max(0, Math.min(totalMax, Math.floor(hp)));
+  const isPlated = totalMax === 3;
+  const isBrute = totalMax >= 4;
 
   if (showShadow) {
     svgEl('ellipse', { cx: 0, cy: 24, rx: 24, ry: 6, fill: PALETTE.ink, opacity: 0.7 }, g);
@@ -402,74 +405,129 @@ export function appendRaiderArt(
     svgEl('circle', { cx: -15, cy: 1, r: 2.2, fill: PALETTE.ink }, g);
   }
 
-  // HP Pips mounted above chassis (strictly <= 40px wide so adjacent cell 3 press never overlaps)
+  // HP indicator mounted above chassis (strictly <= 40px wide so adjacent cell 3 press never overlaps).
+  // Shows 1..5 pips normally, and a bold numeric HP badge when maxHp > 5 (Overtime lap 3+).
   if (showPips) {
     const pipY = isBrute ? -40 : -34;
     const barW = 40;
-    const pipGroup = svgEl('g', { transform: `translate(0, ${pipY})` }, g);
-    svgEl(
-      'rect',
-      {
-        x: -barW / 2,
-        y: -8,
-        width: barW,
-        height: 16,
-        rx: 6.5,
-        fill: PALETTE.slateDeep,
-        stroke: PALETTE.ink,
-        'stroke-width': 2.6,
-      },
-      pipGroup
-    );
-    const innerW = barW - 8;
-    const gap = clampedMax >= 4 ? 2 : 3;
-    const pipW = (innerW - gap * (clampedMax - 1)) / clampedMax;
-    const startX = -innerW / 2;
-    for (let i = 0; i < clampedMax; i++) {
-      const px = startX + i * (pipW + gap);
-      const alive = i < clampedHp;
-      if (alive) {
+    if (totalMax > 5) {
+      const pipGroup = svgEl(
+        'g',
+        {
+          transform: `translate(0, ${pipY})`,
+          'data-hp-badge': 'number',
+          'data-hp': String(currentHp),
+          'data-max-hp': String(totalMax),
+        },
+        g
+      );
+      svgEl(
+        'rect',
+        {
+          x: -barW / 2,
+          y: -11,
+          width: barW,
+          height: 21,
+          rx: 6.5,
+          fill: PALETTE.slateDeep,
+          stroke: PALETTE.brass,
+          'stroke-width': 2.6,
+        },
+        pipGroup
+      );
+      const frac = totalMax > 0 ? currentHp / totalMax : 0;
+      const trackW = barW - 10;
+      svgEl('rect', { x: -trackW / 2, y: 5, width: trackW, height: 3, rx: 1.5, fill: PALETTE.slate }, pipGroup);
+      if (frac > 0) {
         svgEl(
           'rect',
-          {
-            x: px,
-            y: -4,
-            width: pipW,
-            height: 8,
-            rx: 2,
-            fill: PALETTE.bone,
-            stroke: PALETTE.ink,
-            'stroke-width': 1.6,
-          },
+          { x: -trackW / 2, y: 5, width: Math.max(3, trackW * frac).toFixed(1), height: 3, rx: 1.5, fill: PALETTE.brassHi },
           pipGroup
         );
-        svgEl(
-          'rect',
-          {
-            x: px + 1.2,
-            y: -2.6,
-            width: Math.max(2, pipW - 2.4),
-            height: 2.6,
-            rx: 1,
-            fill: PALETTE.brass,
-          },
-          pipGroup
-        );
-      } else {
-        svgEl(
-          'rect',
-          {
-            x: px,
-            y: -4,
-            width: pipW,
-            height: 8,
-            rx: 2,
-            fill: PALETTE.slate,
-            stroke: PALETTE.ember,
-            'stroke-width': 1.4,
-          },
-          pipGroup
-        );
+      }
+      const numText = svgEl(
+        'text',
+        {
+          x: 0,
+          y: 2.8,
+          'text-anchor': 'middle',
+          fill: PALETTE.bone,
+          'font-size': currentHp >= 100 ? 11.5 : 14,
+          'font-weight': 900,
+        },
+        pipGroup
+      );
+      numText.textContent = String(currentHp);
+    } else {
+      const pipGroup = svgEl(
+        'g',
+        { transform: `translate(0, ${pipY})`, 'data-hp-badge': 'pips', 'data-hp': String(currentHp), 'data-max-hp': String(totalMax) },
+        g
+      );
+      svgEl(
+        'rect',
+        {
+          x: -barW / 2,
+          y: -8,
+          width: barW,
+          height: 16,
+          rx: 6.5,
+          fill: PALETTE.slateDeep,
+          stroke: PALETTE.ink,
+          'stroke-width': 2.6,
+        },
+        pipGroup
+      );
+      const innerW = barW - 8;
+      const gap = totalMax >= 4 ? 2 : 3;
+      const pipW = (innerW - gap * (totalMax - 1)) / totalMax;
+      const startX = -innerW / 2;
+      for (let i = 0; i < totalMax; i++) {
+        const px = startX + i * (pipW + gap);
+        const alive = i < currentHp;
+        if (alive) {
+          svgEl(
+            'rect',
+            {
+              x: px,
+              y: -4,
+              width: pipW,
+              height: 8,
+              rx: 2,
+              fill: PALETTE.bone,
+              stroke: PALETTE.ink,
+              'stroke-width': 1.6,
+            },
+            pipGroup
+          );
+          svgEl(
+            'rect',
+            {
+              x: px + 1.2,
+              y: -2.6,
+              width: Math.max(2, pipW - 2.4),
+              height: 2.6,
+              rx: 1,
+              fill: PALETTE.brass,
+            },
+            pipGroup
+          );
+        } else {
+          svgEl(
+            'rect',
+            {
+              x: px,
+              y: -4,
+              width: pipW,
+              height: 8,
+              rx: 2,
+              fill: PALETTE.slate,
+              stroke: PALETTE.ember,
+              'stroke-width': 1.4,
+            },
+            pipGroup
+          );
+        }
       }
     }
   }

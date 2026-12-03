@@ -32,6 +32,13 @@ export const MUSIC_STEMS = Object.freeze({
   lead: { file: 'workshop-lead.wav', gain: 0.17 },
 });
 
+// Overtime stems at 133⅓ BPM (14.400 s / 16 belt beats @ 900 ms; same linear gains).
+export const OVERTIME_STEMS = Object.freeze({
+  groove: { file: 'overtime-groove.wav', gain: 0.56 },
+  bass: { file: 'overtime-bass.wav', gain: 0.24 },
+  lead: { file: 'overtime-lead.wav', gain: 0.17 },
+});
+
 export const SFX_CUES = Object.freeze({
   latch: { file: 'latch-click.wav', gain: 0.135 },
   locked: { file: 'locked-buzz.wav', gain: 0.123 },
@@ -101,6 +108,7 @@ class GameAudio {
     this.rawPreloadPromise = null;
     this.criticalDecodePromise = null;
     this.backgroundStemsPromise = null;
+    this.overtimePreloadPromise = null;
 
     this.criticalFileProgress = new Map();
     for (const file of CRITICAL_FILES) {
@@ -118,6 +126,7 @@ class GameAudio {
     this.muted = typeof window !== 'undefined' ? readSavedMute() : false;
 
     // Looping music stem nodes (all stems locked to this.musicAnchorSec)
+    this.musicMode = 'workshop'; // 'workshop' | 'overtime'
     this.musicStarted = false;
     this.musicAnchorSec = null;
     this.musicNodes = null; // { groove, bass, lead } (bass/lead attach when decoded)
@@ -375,12 +384,33 @@ class GameAudio {
         const raw = await this.fetchRawFile(spec.file, { trackCritical: false });
         if (!raw) continue;
         const buf = await this.decodeFile(spec.file);
-        if (buf && this.musicStarted) {
-          this.attachLateStem(stemKey, buf);
+        if (buf && this.musicStarted && this.musicMode === 'workshop') {
+          this.attachLateStem(stemKey, buf, 'workshop');
         }
       }
     })();
     return this.backgroundStemsPromise;
+  }
+
+  /**
+   * Preload the 3 Overtime 133⅓ BPM stems in the background during Shift 5 (only when ?overtime=1),
+   * so entering Overtime starts instantly on the 900 ms beat.
+   */
+  preloadOvertimeStems() {
+    if (this.overtimePreloadPromise) return this.overtimePreloadPromise;
+    this.overtimePreloadPromise = (async () => {
+      for (const stemKey of ['groove', 'bass', 'lead']) {
+        const spec = OVERTIME_STEMS[stemKey];
+        if (!spec) continue;
+        const raw = await this.fetchRawFile(spec.file, { trackCritical: false });
+        if (!raw) continue;
+        const buf = await this.decodeFile(spec.file);
+        if (buf && this.musicStarted && this.musicMode === 'overtime') {
+          this.attachLateStem(stemKey, buf, 'overtime');
+        }
+      }
+    })();
+    return this.overtimePreloadPromise;
   }
 
   /**
@@ -415,11 +445,42 @@ class GameAudio {
     return this.musicAnchorSec;
   }
 
-  getStemTargetGain(stemKey, shiftNumber) {
-    if (stemKey === 'groove') return MUSIC_STEMS.groove.gain;
-    if (stemKey === 'bass') return shiftNumber >= 3 ? MUSIC_STEMS.bass.gain : 0;
-    if (stemKey === 'lead') return shiftNumber >= 5 ? MUSIC_STEMS.lead.gain : 0;
+  getStemTargetGain(stemKey, shiftNumber, mode = this.musicMode) {
+    const stems = mode === 'overtime' ? OVERTIME_STEMS : MUSIC_STEMS;
+    if (mode === 'overtime') {
+      return stems[stemKey]?.gain ?? 0;
+    }
+    if (stemKey === 'groove') return stems.groove.gain;
+    if (stemKey === 'bass') return shiftNumber >= 3 ? stems.bass.gain : 0;
+    if (stemKey === 'lead') return shiftNumber >= 5 ? stems.lead.gain : 0;
     return 0;
+  }
+
+  stopActiveMusicNodes() {
+    if (!this.ctx || !this.musicNodes) {
+      this.musicNodes = null;
+      this.musicStarted = false;
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const stopAt = now + 0.055;
+    for (const node of Object.values(this.musicNodes)) {
+      if (!node) continue;
+      try {
+        if (node.gain) {
+          node.gain.gain.cancelScheduledValues(now);
+          node.gain.gain.setValueAtTime(node.gain.gain.value, now);
+          node.gain.gain.linearRampToValueAtTime(0, now + 0.045);
+        }
+        if (node.source) {
+          node.source.stop(stopAt);
+        }
+      } catch {
+        // Ignore already-stopped nodes.
+      }
+    }
+    this.musicNodes = null;
+    this.musicStarted = false;
   }
 
   createLoopingStem(buffer, initialGain, startAt, offset = 0) {
@@ -441,10 +502,11 @@ class GameAudio {
   }
 
   /**
-   * Join a late-arriving stem (bass or lead) in sample-accurate phase with the groove loop.
+   * Join a late-arriving stem in sample-accurate phase with the active groove loop.
    */
-  attachLateStem(stemKey, buffer) {
+  attachLateStem(stemKey, buffer, mode = this.musicMode) {
     if (!this.ctx || !this.musicBus || !this.musicNodes) return;
+    if (this.musicMode !== mode) return;
     if (this.musicNodes[stemKey]) return;
     if (!buffer || !buffer.duration || this.musicAnchorSec === null) return;
 
@@ -454,7 +516,7 @@ class GameAudio {
     const elapsed = Math.max(0, startWhen - this.musicAnchorSec);
     const offset = ((elapsed % loopLen) + loopLen) % loopLen;
 
-    const targetGain = this.getStemTargetGain(stemKey, this.currentShiftLayer);
+    const targetGain = this.getStemTargetGain(stemKey, this.currentShiftLayer, mode);
     const node = this.createLoopingStem(buffer, 0, startWhen, offset);
     if (targetGain > 0) {
       node.gain.gain.setValueAtTime(0, startWhen);
@@ -464,7 +526,7 @@ class GameAudio {
   }
 
   /**
-   * Start music as soon as Shift 1's critical audio (groove + SFX) is ready.
+   * Start Workshop (100 BPM / 1,200 ms) music as soon as Shift 1's critical audio (groove + SFX) is ready.
    * Bass and lead stream in the background afterwards and join in phase with groove.
    * Returns { anchorSec, freshStart } so the belt beat clock locks onto beat 0 of the loop.
    */
@@ -472,7 +534,8 @@ class GameAudio {
     const ctx = this.ensureContext();
     if (!ctx) {
       const fallbackNow = performance.now() / 1000;
-      if (this.musicAnchorSec === null) {
+      if (this.musicAnchorSec === null || this.musicMode !== 'workshop') {
+        this.musicMode = 'workshop';
         this.musicAnchorSec = fallbackNow + 0.06;
         return { anchorSec: this.musicAnchorSec, freshStart: true };
       }
@@ -492,10 +555,14 @@ class GameAudio {
 
     await this.ensureCriticalDecoded();
 
-    if (this.musicStarted) {
+    if (this.musicStarted && this.musicMode === 'workshop') {
       this.setShiftMusicLayer(shiftNumber);
       this.preloadBackgroundStems().catch(() => {});
       return { anchorSec: this.musicAnchorSec, freshStart: false };
+    }
+
+    if (this.musicStarted) {
+      this.stopActiveMusicNodes();
     }
 
     const grooveBuf = this.decodedBuffers.get(MUSIC_STEMS.groove.file);
@@ -504,6 +571,7 @@ class GameAudio {
 
     const startLeadSec = 0.06;
     const t0 = this.getClockSec() + startLeadSec;
+    this.musicMode = 'workshop';
     this.musicAnchorSec = t0;
     this.currentShiftLayer = shiftNumber;
 
@@ -511,7 +579,7 @@ class GameAudio {
     if (grooveBuf) {
       this.musicNodes.groove = this.createLoopingStem(
         grooveBuf,
-        this.getStemTargetGain('groove', shiftNumber),
+        this.getStemTargetGain('groove', shiftNumber, 'workshop'),
         t0,
         0
       );
@@ -519,7 +587,7 @@ class GameAudio {
     if (bassBuf) {
       this.musicNodes.bass = this.createLoopingStem(
         bassBuf,
-        this.getStemTargetGain('bass', shiftNumber),
+        this.getStemTargetGain('bass', shiftNumber, 'workshop'),
         t0,
         0
       );
@@ -527,7 +595,7 @@ class GameAudio {
     if (leadBuf) {
       this.musicNodes.lead = this.createLoopingStem(
         leadBuf,
-        this.getStemTargetGain('lead', shiftNumber),
+        this.getStemTargetGain('lead', shiftNumber, 'workshop'),
         t0,
         0
       );
@@ -536,6 +604,75 @@ class GameAudio {
 
     // Begin background download of bass (shift 3) & lead (shift 5) now that Shift 1 can play.
     this.preloadBackgroundStems().catch(() => {});
+
+    return { anchorSec: t0, freshStart: true };
+  }
+
+  /**
+   * Switch cleanly onto the 133⅓ BPM Overtime stems (900 ms belt beat).
+   * Instant when preloadOvertimeStems() ran during Shift 5; any stem still decoding joins in phase.
+   */
+  async ensureOvertimeMusicStarted(shiftNumber = 6) {
+    const ctx = this.ensureContext();
+    if (!ctx) {
+      const fallbackNow = performance.now() / 1000;
+      if (this.musicAnchorSec === null || this.musicMode !== 'overtime') {
+        this.musicMode = 'overtime';
+        this.musicAnchorSec = fallbackNow + 0.06;
+        return { anchorSec: this.musicAnchorSec, freshStart: true };
+      }
+      return { anchorSec: this.musicAnchorSec, freshStart: false };
+    }
+
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Proceed gracefully if autoplay policy rejects.
+      }
+    }
+    if (ctx.state === 'running') {
+      this.useAudioClock = true;
+    }
+
+    if (this.musicStarted && this.musicMode === 'overtime') {
+      this.setShiftMusicLayer(shiftNumber);
+      this.preloadOvertimeStems().catch(() => {});
+      return { anchorSec: this.musicAnchorSec, freshStart: false };
+    }
+
+    // Kick off preload if it wasn't already started, and await at least groove so Overtime locks to 900 ms.
+    this.preloadOvertimeStems().catch(() => {});
+    if (!this.decodedBuffers.has(OVERTIME_STEMS.groove.file)) {
+      await this.fetchRawFile(OVERTIME_STEMS.groove.file, { trackCritical: false });
+      await this.decodeFile(OVERTIME_STEMS.groove.file);
+    }
+
+    if (this.musicStarted) {
+      this.stopActiveMusicNodes();
+    }
+
+    const grooveBuf = this.decodedBuffers.get(OVERTIME_STEMS.groove.file);
+    const bassBuf = this.decodedBuffers.get(OVERTIME_STEMS.bass.file);
+    const leadBuf = this.decodedBuffers.get(OVERTIME_STEMS.lead.file);
+
+    const startLeadSec = 0.06;
+    const t0 = this.getClockSec() + startLeadSec;
+    this.musicMode = 'overtime';
+    this.musicAnchorSec = t0;
+    this.currentShiftLayer = shiftNumber;
+
+    this.musicNodes = { groove: null, bass: null, lead: null };
+    if (grooveBuf) {
+      this.musicNodes.groove = this.createLoopingStem(grooveBuf, OVERTIME_STEMS.groove.gain, t0, 0);
+    }
+    if (bassBuf) {
+      this.musicNodes.bass = this.createLoopingStem(bassBuf, OVERTIME_STEMS.bass.gain, t0, 0);
+    }
+    if (leadBuf) {
+      this.musicNodes.lead = this.createLoopingStem(leadBuf, OVERTIME_STEMS.lead.gain, t0, 0);
+    }
+    this.musicStarted = true;
 
     return { anchorSec: t0, freshStart: true };
   }
