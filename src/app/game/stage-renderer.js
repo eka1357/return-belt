@@ -38,14 +38,49 @@ export class GameStageRenderer {
   constructor(svgElement) {
     this.svg = svgElement;
     this.fxList = [];
+    this._nextFxId = 0;
     this.riveterSlams = new Map(); // cell -> startMs
     this.tillPopStartMs = -9999;
     this.scrapFlashStartMs = -9999;
+    this.netFlashStartMs = -9999;
     this.breachStartMs = -9999;
     this.riveterCells = [3];
     this.chuteNetOwned = false;
     this.doorPlates = 0;
     this.buildScene();
+  }
+
+  _resetPoolsAndCaches() {
+    this.activeBolts = new Map(); // bolt.id -> { wrap, artKey, lastTransform, lastOpacity }
+    this.boltPool = [];
+    this.activeRaiders = new Map(); // raider.id -> { wrap, artKey, lastTransform, lastOpacity }
+    this.raiderPool = [];
+    this._seenBoltIds = new Set();
+    this._seenRaiderIds = new Set();
+    this._prevSnapshotRef = null;
+    this._prevBoltMap = new Map();
+    this._prevRaiderMap = new Map();
+
+    this._loaderPreviewCache = new Map(); // previewKey -> <g>
+    this._lastLoaderState = null;
+    this._lastLoaderArmed = null;
+    this._lastLoaderPreviewKey = null;
+    this._lastLoaderPillMode = null;
+    this._lastLoaderCountText = null;
+
+    this.activeFxNodes = new Map(); // fx._id -> bundle
+    this._seenFxIds = new Set();
+
+    this._chevronStrokes = [];
+    this._lastScrapAuraMode = null;
+    this._lastChuteNetTucked = null;
+    this._netFlashActive = false;
+    this._pistonActive = new Set();
+    this._tillPopActive = false;
+    this._scrapFlashActive = false;
+    this._breachActive = false;
+    this._lastBannerState = null;
+    this._lastHintVisible = null;
   }
 
   configureDefenders({ riveterCells = [3], chuteNet = false, doorPlates = 0 } = {}) {
@@ -65,13 +100,57 @@ export class GameStageRenderer {
     this.scrapFlashStartMs = -9999;
     this.netFlashStartMs = -9999;
     this.breachStartMs = -9999;
-    if (this.fxLayer) this.fxLayer.innerHTML = '';
+
+    // Recycle active belt entities back into pools so shift restarts/retries never leak stale nodes.
+    if (this.activeBolts) {
+      for (const entry of this.activeBolts.values()) {
+        entry.wrap.remove();
+        if (this.boltPool.length < 16) this.boltPool.push(entry);
+      }
+      this.activeBolts.clear();
+    }
+    if (this.activeRaiders) {
+      for (const entry of this.activeRaiders.values()) {
+        entry.wrap.remove();
+        if (this.raiderPool.length < 16) this.raiderPool.push(entry);
+      }
+      this.activeRaiders.clear();
+    }
+    if (this.activeFxNodes) {
+      for (const bundle of this.activeFxNodes.values()) {
+        bundle.g.remove();
+      }
+      this.activeFxNodes.clear();
+    }
+    if (this.fxLayer && this.fxLayer.childElementCount > 0) this.fxLayer.replaceChildren();
+    if (this.entitiesLayer && this.entitiesLayer.childElementCount > 0) this.entitiesLayer.replaceChildren();
+
+    this._prevSnapshotRef = null;
+    this._lastLoaderState = null;
+    this._lastLoaderArmed = null;
+    this._lastScrapAuraMode = null;
+    this._lastChuteNetTucked = null;
+    this._netFlashActive = false;
+    this._pistonActive?.clear();
+    this._tillPopActive = false;
+    this._scrapFlashActive = false;
+    this._breachActive = false;
+    this._lastBannerState = null;
+    this._lastHintVisible = null;
+
     if (this.shakeGroup) this.shakeGroup.setAttribute('transform', 'translate(0, 0)');
     if (this.doorFlashRect) this.doorFlashRect.setAttribute('opacity', '0');
+    if (this.doorLamp) this.doorLamp.setAttribute('fill', PALETTE.teal);
     if (this.scrapFlashPoly) this.scrapFlashPoly.setAttribute('opacity', '0');
     if (this.netFlashPoly) this.netFlashPoly.setAttribute('opacity', '0');
     if (this.chuteNetGroup) this.chuteNetGroup.setAttribute('transform', 'translate(21, 34)');
     if (this.tillGroup) this.tillGroup.setAttribute('transform', 'translate(304, 306)');
+    if (this.tillBody) this.tillBody.setAttribute('fill', PALETTE.tealLo);
+    if (this.riveterPistons) {
+      for (const piston of this.riveterPistons.values()) {
+        piston.setAttribute('transform', 'translate(0, 0)');
+      }
+    }
   }
 
   triggerEvents(events, nowMs = performance.now()) {
@@ -80,21 +159,22 @@ export class GameStageRenderer {
         this.riveterSlams.set(ev.pos, nowMs);
         this.fxList.push({
           ...ev,
+          _id: ++this._nextFxId,
           startMs: nowMs,
           durationMs: ev.killed ? 560 : 380,
         });
       } else if (ev.type === 'bank') {
         this.tillPopStartMs = nowMs;
-        this.fxList.push({ ...ev, startMs: nowMs, durationMs: 760 });
+        this.fxList.push({ ...ev, _id: ++this._nextFxId, startMs: nowMs, durationMs: 760 });
       } else if (ev.type === 'net_catch') {
         this.netFlashStartMs = nowMs;
-        this.fxList.push({ ...ev, type: 'net_catch', startMs: nowMs, durationMs: 1100 });
+        this.fxList.push({ ...ev, _id: ++this._nextFxId, type: 'net_catch', startMs: nowMs, durationMs: 1100 });
       } else if (ev.type === 'scrap') {
         this.scrapFlashStartMs = nowMs;
-        this.fxList.push({ ...ev, startMs: nowMs, durationMs: 760 });
+        this.fxList.push({ ...ev, _id: ++this._nextFxId, startMs: nowMs, durationMs: 760 });
       } else if (ev.type === 'breach') {
         this.breachStartMs = nowMs;
-        this.fxList.push({ ...ev, startMs: nowMs, durationMs: 650 });
+        this.fxList.push({ ...ev, _id: ++this._nextFxId, startMs: nowMs, durationMs: 650 });
       }
     }
   }
@@ -102,6 +182,7 @@ export class GameStageRenderer {
   triggerPraise(text, pos, nowMs = performance.now(), durationMs = 1200) {
     this.fxList = this.fxList.filter((fx) => fx.type !== 'praise');
     this.fxList.push({
+      _id: ++this._nextFxId,
       type: 'praise',
       text,
       pos,
@@ -114,6 +195,7 @@ export class GameStageRenderer {
     this.svg.innerHTML = '';
     this.riveterPistons = new Map();
     this.cellRects = [];
+    this._resetPoolsAndCaches();
 
     const defs = svgEl('defs', {}, this.svg);
 
@@ -808,9 +890,10 @@ export class GameStageRenderer {
     // Animate chevrons cleanly in nextDir
     const scrollPx = ((nowMs * (nextDir > 0 ? 0.045 : -0.045)) % 41.1 + 41.1) % 41.1;
     const hazardEndX = 117;
-    this.chevrons.forEach((node, idx) => {
+    const rot = nextDir > 0 ? 0 : 180;
+    for (let idx = 0; idx < this.chevrons.length; idx++) {
+      const node = this.chevrons[idx];
       const x = 35 + idx * 41.1 + scrollPx - 20;
-      const rot = nextDir > 0 ? 0 : 180;
       const overHazard = x < hazardEndX;
       const stroke = isReversingNext
         ? overHazard
@@ -820,26 +903,44 @@ export class GameStageRenderer {
           ? PALETTE.bone
           : PALETTE.teal;
       node.setAttribute('transform', `translate(${x.toFixed(1)}, ${BELT_TOP + 27}) rotate(${rot})`);
-      node.setAttribute('stroke', stroke);
-    });
+      if (this._chevronStrokes[idx] !== stroke) {
+        this._chevronStrokes[idx] = stroke;
+        node.setAttribute('stroke', stroke);
+      }
+    }
 
     // 2. Scrap zone glow (cells 0 & 1) when armed — extra vivid pulse in Shift 2 (onboarding!)
     const isArmedPreview = s.phase === 'ready' && armedTap;
     const isShift2Glow = shiftNumber === 2 && isArmedPreview;
-    if (isArmedPreview) {
-      const pulse = isShift2Glow ? 0.65 + 0.35 * Math.sin(nowMs * 0.01) : 1;
+    const scrapAuraMode = isShift2Glow ? 'shift2' : isArmedPreview ? 'armed' : 'off';
+    if (scrapAuraMode === 'shift2') {
+      const pulse = 0.65 + 0.35 * Math.sin(nowMs * 0.01);
       this.scrapAuraGroup.setAttribute('opacity', pulse.toFixed(2));
-      this.scrapAuraRect.setAttribute('fill-opacity', isShift2Glow ? '0.28' : '0.14');
-      this.scrapAuraRect.setAttribute('stroke-width', isShift2Glow ? '3.4' : '2.5');
-      for (const ov of this.hazardOverlays) {
-        ov.setAttribute('fill-opacity', isShift2Glow ? '0.32' : '0.18');
-        ov.setAttribute('stroke-opacity', '1');
+      if (this._lastScrapAuraMode !== 'shift2') {
+        this.scrapAuraRect.setAttribute('fill-opacity', '0.28');
+        this.scrapAuraRect.setAttribute('stroke-width', '3.4');
+        for (const ov of this.hazardOverlays) {
+          ov.setAttribute('fill-opacity', '0.32');
+          ov.setAttribute('stroke-opacity', '1');
+        }
       }
-    } else {
-      this.scrapAuraGroup.setAttribute('opacity', '0');
-      for (const ov of this.hazardOverlays) {
-        ov.setAttribute('fill-opacity', '0');
-        ov.setAttribute('stroke-opacity', '0');
+      this._lastScrapAuraMode = 'shift2';
+    } else if (scrapAuraMode !== this._lastScrapAuraMode) {
+      this._lastScrapAuraMode = scrapAuraMode;
+      if (scrapAuraMode === 'armed') {
+        this.scrapAuraGroup.setAttribute('opacity', '1.00');
+        this.scrapAuraRect.setAttribute('fill-opacity', '0.14');
+        this.scrapAuraRect.setAttribute('stroke-width', '2.5');
+        for (const ov of this.hazardOverlays) {
+          ov.setAttribute('fill-opacity', '0.18');
+          ov.setAttribute('stroke-opacity', '1');
+        }
+      } else {
+        this.scrapAuraGroup.setAttribute('opacity', '0');
+        for (const ov of this.hazardOverlays) {
+          ov.setAttribute('fill-opacity', '0');
+          ov.setAttribute('stroke-opacity', '0');
+        }
       }
     }
 
@@ -853,53 +954,70 @@ export class GameStageRenderer {
     );
     if (this.chuteNetCatchGroup) {
       const showTucked = s.counters.scraps > 0 && (!catchingNow || easedT >= 0.82);
-      this.chuteNetCatchGroup.setAttribute('opacity', showTucked ? '1' : '0');
+      if (showTucked !== this._lastChuteNetTucked) {
+        this._lastChuteNetTucked = showTucked;
+        this.chuteNetCatchGroup.setAttribute('opacity', showTucked ? '1' : '0');
+      }
     }
     if (this.netFlashPoly && this.chuteNetGroup) {
       const netDt = nowMs - this.netFlashStartMs;
       if (netDt >= 0 && netDt < 520) {
+        this._netFlashActive = true;
         const op = (1 - netDt / 520) * 0.88;
         this.netFlashPoly.setAttribute('opacity', op.toFixed(2));
         const dipY = netDt < 280 ? Math.sin((netDt / 280) * Math.PI) * 4.5 : 0;
         this.chuteNetGroup.setAttribute('transform', `translate(21, ${(34 + dipY).toFixed(1)})`);
-      } else {
+      } else if (this._netFlashActive) {
+        this._netFlashActive = false;
         this.netFlashPoly.setAttribute('opacity', '0');
         this.chuteNetGroup.setAttribute('transform', 'translate(21, 34)');
       }
     }
 
     // 5. Riveter slam animations (per cell!)
-    for (const [cell, piston] of this.riveterPistons.entries()) {
-      const startMs = this.riveterSlams.get(cell);
-      let dropY = 0;
-      if (startMs !== undefined) {
-        const dt = nowMs - startMs;
-        if (dt < 380) {
-          if (dt < 75) {
-            dropY = 54 * easeOutCubic(dt / 75);
-          } else if (dt < 145) {
-            dropY = 54;
+    if (this.riveterSlams.size > 0 || this._pistonActive.size > 0) {
+      for (const [cell, piston] of this.riveterPistons.entries()) {
+        const startMs = this.riveterSlams.get(cell);
+        if (startMs !== undefined) {
+          const dt = nowMs - startMs;
+          if (dt < 380) {
+            let dropY = 0;
+            if (dt < 75) {
+              dropY = 54 * easeOutCubic(dt / 75);
+            } else if (dt < 145) {
+              dropY = 54;
+            } else {
+              dropY = 54 * (1 - easeOutCubic((dt - 145) / 235));
+            }
+            this._pistonActive.add(cell);
+            piston.setAttribute('transform', `translate(0, ${dropY.toFixed(1)})`);
           } else {
-            dropY = 54 * (1 - easeOutCubic((dt - 145) / 235));
+            this.riveterSlams.delete(cell);
+            this._pistonActive.delete(cell);
+            piston.setAttribute('transform', 'translate(0, 0.0)');
           }
-        } else {
-          this.riveterSlams.delete(cell);
+        } else if (this._pistonActive.has(cell)) {
+          this._pistonActive.delete(cell);
+          piston.setAttribute('transform', 'translate(0, 0.0)');
         }
       }
-      piston.setAttribute('transform', `translate(0, ${dropY.toFixed(1)})`);
     }
 
     // 6. Till pop on bank
     const tillDt = nowMs - this.tillPopStartMs;
     if (tillDt >= 0 && tillDt < 340) {
+      if (!this._tillPopActive) {
+        this._tillPopActive = true;
+        this.tillBody.setAttribute('fill', PALETTE.teal);
+      }
       const p = tillDt / 340;
       const scale = p < 0.35 ? 1 + 0.18 * (p / 0.35) : 1 + 0.18 * (1 - (p - 0.35) / 0.65);
       this.tillGroup.setAttribute(
         'transform',
         `translate(333, 342) scale(${scale.toFixed(3)}) translate(-29, -36)`
       );
-      this.tillBody.setAttribute('fill', PALETTE.teal);
-    } else {
+    } else if (this._tillPopActive) {
+      this._tillPopActive = false;
       this.tillGroup.setAttribute('transform', 'translate(304, 306)');
       this.tillBody.setAttribute('fill', PALETTE.tealLo);
     }
@@ -907,18 +1025,23 @@ export class GameStageRenderer {
     // 7. Scrap chute red flash
     const scrapDt = nowMs - this.scrapFlashStartMs;
     if (scrapDt >= 0 && scrapDt < 460) {
+      this._scrapFlashActive = true;
       const op = (1 - scrapDt / 460) * 0.85;
       this.scrapFlashPoly.setAttribute('opacity', op.toFixed(2));
-    } else {
+    } else if (this._scrapFlashActive) {
+      this._scrapFlashActive = false;
       this.scrapFlashPoly.setAttribute('opacity', '0');
     }
 
     // 8. Breach door flash & small screen shake
     const breachDt = nowMs - this.breachStartMs;
     if (breachDt >= 0 && breachDt < 520) {
+      if (!this._breachActive) {
+        this._breachActive = true;
+        this.doorLamp.setAttribute('fill', PALETTE.ember);
+      }
       const flash = Math.max(0, 1 - breachDt / 420);
       this.doorFlashRect.setAttribute('opacity', (flash * 0.82).toFixed(2));
-      this.doorLamp.setAttribute('fill', PALETTE.ember);
       if (breachDt < 300) {
         const decay = 1 - breachDt / 300;
         const dx = Math.sin(breachDt * 0.085) * 5.5 * decay;
@@ -927,7 +1050,8 @@ export class GameStageRenderer {
       } else {
         this.shakeGroup.setAttribute('transform', 'translate(0, 0)');
       }
-    } else {
+    } else if (this._breachActive) {
+      this._breachActive = false;
       this.doorFlashRect.setAttribute('opacity', '0');
       this.doorLamp.setAttribute('fill', PALETTE.teal);
       this.shakeGroup.setAttribute('transform', 'translate(0, 0)');
@@ -943,33 +1067,21 @@ export class GameStageRenderer {
     this.renderFx(nowMs);
   }
 
-  renderLoader(state, isArmedPreview) {
-    const info = getNextLoadInfo(state, { armedTap: isArmedPreview });
-    this.loaderPreviewGroup.innerHTML = '';
+  _getLoaderPreviewNode(previewKey, info, entry) {
+    let node = this._loaderPreviewCache.get(previewKey);
+    if (node) return node;
 
+    node = svgEl('g');
     if (!info) {
       const emptyTxt = svgEl(
         'text',
         { x: 0, y: 4, 'text-anchor': 'middle', fill: PALETTE.boneDim, 'font-size': 12, 'font-weight': 900 },
-        this.loaderPreviewGroup
+        node
       );
       emptyTxt.textContent = 'CLEAR';
-      this.loaderPillRect.setAttribute('fill', PALETTE.slate);
-      this.loaderPillShine.setAttribute('opacity', '0');
-      this.loaderArrowPath.setAttribute('opacity', '0');
-      this.loaderCountText.setAttribute('x', '38');
-      this.loaderCountText.setAttribute('fill', PALETTE.boneDim);
-      this.loaderCountText.setAttribute('font-size', '12');
-      this.loaderCountText.setAttribute('y', '95');
-      this.loaderCountText.textContent = 'DONE';
-      this.loaderDropChevron.setAttribute('opacity', '0');
-      return;
-    }
-
-    const entry = state.scheduledLoads.find((l) => l.id === info.id);
-    if (info.type === 'raider') {
+    } else if (info.type === 'raider') {
       const hp = entry?.hp ?? 2;
-      appendRaiderArt(this.loaderPreviewGroup, {
+      appendRaiderArt(node, {
         hp,
         maxHp: hp,
         scale: 0.56,
@@ -977,59 +1089,126 @@ export class GameStageRenderer {
         showShadow: false,
       });
     } else {
-      const willScrapOnDrop = isArmedPreview && info.beatsUntil === 1;
-      appendBoltArt(this.loaderPreviewGroup, {
+      appendBoltArt(node, {
         radius: 15,
         showDanger: false,
         showShadow: false,
       });
-      if (willScrapOnDrop) {
+      if (previewKey === 'b|1') {
         // Subtle warning dot in loader if dropping directly into an armed reverse beat
-        const warn = svgEl('g', { transform: 'translate(18, -12)' }, this.loaderPreviewGroup);
+        const warn = svgEl('g', { transform: 'translate(18, -12)' }, node);
         svgEl('polygon', { points: '0,-8 8,0 0,8 -8,0', fill: PALETTE.ember, stroke: PALETTE.ink, 'stroke-width': 2 }, warn);
         const ex = svgEl('text', { x: 0, y: 3.8, 'text-anchor': 'middle', fill: PALETTE.bone, 'font-size': 12, 'font-weight': 900 }, warn);
         ex.textContent = '!';
       }
     }
+    this._loaderPreviewCache.set(previewKey, node);
+    return node;
+  }
+
+  renderLoader(state, isArmedPreview) {
+    if (state === this._lastLoaderState && isArmedPreview === this._lastLoaderArmed) return;
+    this._lastLoaderState = state;
+    this._lastLoaderArmed = isArmedPreview;
+
+    const info = getNextLoadInfo(state, { armedTap: isArmedPreview });
+
+    if (!info) {
+      if (this._lastLoaderPreviewKey !== 'CLEAR') {
+        this._lastLoaderPreviewKey = 'CLEAR';
+        this.loaderPreviewGroup.replaceChildren(this._getLoaderPreviewNode('CLEAR', null, null));
+      }
+      if (this._lastLoaderPillMode !== 'done') {
+        this._lastLoaderPillMode = 'done';
+        this.loaderPillRect.setAttribute('fill', PALETTE.slate);
+        this.loaderPillShine.setAttribute('opacity', '0');
+        this.loaderArrowPath.setAttribute('opacity', '0');
+        this.loaderCountText.setAttribute('x', '38');
+        this.loaderCountText.setAttribute('fill', PALETTE.boneDim);
+        this.loaderCountText.setAttribute('font-size', '12');
+        this.loaderCountText.setAttribute('y', '95');
+        this.loaderDropChevron.setAttribute('opacity', '0');
+      }
+      if (this._lastLoaderCountText !== 'DONE') {
+        this._lastLoaderCountText = 'DONE';
+        this.loaderCountText.textContent = 'DONE';
+      }
+      return;
+    }
+
+    const entry = state.scheduledLoads.find((l) => l.id === info.id);
+    const previewKey =
+      info.type === 'raider'
+        ? `r|${entry?.hp ?? 2}`
+        : `b|${isArmedPreview && info.beatsUntil === 1 ? 1 : 0}`;
+    if (previewKey !== this._lastLoaderPreviewKey) {
+      this._lastLoaderPreviewKey = previewKey;
+      this.loaderPreviewGroup.replaceChildren(this._getLoaderPreviewNode(previewKey, info, entry));
+    }
 
     const urgent = info.beatsUntil <= 1;
-    this.loaderPillRect.setAttribute('fill', urgent ? PALETTE.brass : PALETTE.panelMid);
-    this.loaderPillShine.setAttribute('opacity', urgent ? '0.75' : '0.25');
-    this.loaderArrowPath.setAttribute('opacity', '1');
-    this.loaderArrowPath.setAttribute('stroke', urgent ? PALETTE.ink : PALETTE.bone);
-    this.loaderCountText.setAttribute('x', '46');
-    this.loaderCountText.setAttribute('y', '99');
-    this.loaderCountText.setAttribute('font-size', '23');
-    this.loaderCountText.setAttribute('fill', urgent ? PALETTE.ink : PALETTE.bone);
-    this.loaderCountText.textContent = String(info.beatsUntil);
-    this.loaderDropChevron.setAttribute('opacity', urgent ? '1' : '0.35');
+    const pillMode = urgent ? 'urgent' : 'normal';
+    if (pillMode !== this._lastLoaderPillMode) {
+      this._lastLoaderPillMode = pillMode;
+      this.loaderPillRect.setAttribute('fill', urgent ? PALETTE.brass : PALETTE.panelMid);
+      this.loaderPillShine.setAttribute('opacity', urgent ? '0.75' : '0.25');
+      this.loaderArrowPath.setAttribute('opacity', '1');
+      this.loaderArrowPath.setAttribute('stroke', urgent ? PALETTE.ink : PALETTE.bone);
+      this.loaderCountText.setAttribute('x', '46');
+      this.loaderCountText.setAttribute('y', '99');
+      this.loaderCountText.setAttribute('font-size', '23');
+      this.loaderCountText.setAttribute('fill', urgent ? PALETTE.ink : PALETTE.bone);
+      this.loaderDropChevron.setAttribute('opacity', urgent ? '1' : '0.35');
+    }
+    const countStr = String(info.beatsUntil);
+    if (countStr !== this._lastLoaderCountText) {
+      this._lastLoaderCountText = countStr;
+      this.loaderCountText.textContent = countStr;
+    }
   }
 
   renderDirectionBanner(state, isArmedPreview, showShift1Hint, nowMs) {
     if (showShift1Hint) {
       const bob = Math.sin(nowMs * 0.008) * 2.5;
-      this.hintGroup.setAttribute('opacity', '1');
+      if (this._lastHintVisible !== true) {
+        this._lastHintVisible = true;
+        this.hintGroup.setAttribute('opacity', '1');
+        this.dirBannerGroup.setAttribute('opacity', '0');
+      }
       this.hintGroup.setAttribute('transform', `translate(74, ${(379 + bob).toFixed(1)})`);
-      this.dirBannerGroup.setAttribute('opacity', '0');
       return;
     }
 
-    this.hintGroup.setAttribute('opacity', '0');
-    this.dirBannerGroup.setAttribute('opacity', '1');
+    if (this._lastHintVisible !== false) {
+      this._lastHintVisible = false;
+      this.hintGroup.setAttribute('opacity', '0');
+      this.dirBannerGroup.setAttribute('opacity', '1');
+    }
 
-    if (isArmedPreview) {
+    const bannerState = isArmedPreview
+      ? 'armed'
+      : state.phase === 'reversing' || (state.direction < 0 && state.phase !== 'ready')
+        ? 'reversing'
+        : state.phase === 'rearming'
+          ? 'rearming'
+          : 'forward';
+
+    if (bannerState === this._lastBannerState) return;
+    this._lastBannerState = bannerState;
+
+    if (bannerState === 'armed') {
       this.dirBannerRect.setAttribute('fill', '#2D2215');
       this.dirBannerRect.setAttribute('stroke', PALETTE.brass);
       this.dirBannerArrows.setAttribute('d', 'M 26,11 L 17,18 L 26,25 M 38,11 L 29,18 L 38,25');
       this.dirBannerArrows.setAttribute('stroke', PALETTE.brass);
       this.dirBannerText.textContent = 'ARMED · REVERSE';
-    } else if (state.phase === 'reversing' || (state.direction < 0 && state.phase !== 'ready')) {
+    } else if (bannerState === 'reversing') {
       this.dirBannerRect.setAttribute('fill', '#3B2610');
       this.dirBannerRect.setAttribute('stroke', PALETTE.brassHi);
       this.dirBannerArrows.setAttribute('d', 'M 26,11 L 17,18 L 26,25 M 38,11 L 29,18 L 38,25');
       this.dirBannerArrows.setAttribute('stroke', PALETTE.brassHi);
       this.dirBannerText.textContent = 'REVERSING BELT';
-    } else if (state.phase === 'rearming') {
+    } else if (bannerState === 'rearming') {
       this.dirBannerRect.setAttribute('fill', '#1A2334');
       this.dirBannerRect.setAttribute('stroke', PALETTE.panelBorder);
       this.dirBannerArrows.setAttribute('d', 'M 20,11 L 29,18 L 20,25 M 32,11 L 41,18 L 32,25');
@@ -1044,14 +1223,92 @@ export class GameStageRenderer {
     }
   }
 
-  renderEntities(prev, curr, easedT, isArmedPreview, reverseBeats, nowMs, caughtBoltId = null) {
-    this.entitiesLayer.innerHTML = '';
+  _acquireBoltEntry(id, artKey, showDanger, showShadow) {
+    let entry = null;
+    for (let i = this.boltPool.length - 1; i >= 0; i--) {
+      if (this.boltPool[i].artKey === artKey) {
+        entry = this.boltPool.splice(i, 1)[0];
+        break;
+      }
+    }
+    if (!entry && this.boltPool.length > 0) {
+      entry = this.boltPool.pop();
+    }
+    if (!entry) {
+      const wrap = svgEl('g', { 'data-entity': 'bolt', 'data-id': id });
+      appendBoltArt(wrap, { radius: 19, showDanger, showShadow });
+      entry = { wrap, artKey, lastTransform: '', lastOpacity: '' };
+    } else {
+      entry.wrap.setAttribute('data-id', id);
+      if (entry.artKey !== artKey) {
+        entry.wrap.replaceChildren();
+        appendBoltArt(entry.wrap, { radius: 19, showDanger, showShadow });
+        entry.artKey = artKey;
+      }
+    }
+    // Insert bolts before raiders to preserve z-order while keeping direct children of #gs-entities.
+    this.entitiesLayer.insertBefore(entry.wrap, this.entitiesLayer.firstChild);
+    this.activeBolts.set(id, entry);
+    return entry;
+  }
 
+  _acquireRaiderEntry(id, artKey, r, hitFlash) {
+    let entry = null;
+    for (let i = this.raiderPool.length - 1; i >= 0; i--) {
+      if (this.raiderPool[i].artKey === artKey) {
+        entry = this.raiderPool.splice(i, 1)[0];
+        break;
+      }
+    }
+    if (!entry && this.raiderPool.length > 0) {
+      entry = this.raiderPool.pop();
+    }
+    if (!entry) {
+      const wrap = svgEl('g', { 'data-entity': 'raider', 'data-id': id });
+      appendRaiderArt(wrap, {
+        hp: r.hp,
+        maxHp: r.maxHp,
+        scale: 1,
+        showPips: true,
+        showShadow: true,
+        hitFlash,
+      });
+      entry = { wrap, artKey, lastTransform: '', lastOpacity: '' };
+    } else {
+      entry.wrap.setAttribute('data-id', id);
+      if (entry.artKey !== artKey) {
+        entry.wrap.replaceChildren();
+        appendRaiderArt(entry.wrap, {
+          hp: r.hp,
+          maxHp: r.maxHp,
+          scale: 1,
+          showPips: true,
+          showShadow: true,
+          hitFlash,
+        });
+        entry.artKey = artKey;
+      }
+    }
+    this.entitiesLayer.appendChild(entry.wrap);
+    this.activeRaiders.set(id, entry);
+    return entry;
+  }
+
+  renderEntities(prev, curr, easedT, isArmedPreview, reverseBeats, nowMs, caughtBoltId = null) {
+    if (prev !== this._prevSnapshotRef) {
+      this._prevSnapshotRef = prev;
+      this._prevBoltMap.clear();
+      for (const p of prev.bolts) this._prevBoltMap.set(p.id, p);
+      this._prevRaiderMap.clear();
+      for (const p of prev.raiders) this._prevRaiderMap.set(p.id, p);
+    }
+
+    this._seenBoltIds.clear();
     // Bolts
     for (const b of curr.bolts) {
       if (b.status !== 'on_belt' && b.endBeat !== curr.beat) continue;
 
-      const prevB = prev.bolts.find((p) => p.id === b.id);
+      const prevB = this._prevBoltMap.get(b.id);
       const fromCell = prevB ? prevB.pos : b.prevPos;
       const toCell = b.pos;
       const isFreshDrop = b.loadedOnBeat === curr.beat;
@@ -1094,30 +1351,50 @@ export class GameStageRenderer {
 
       if (opacity <= 0.02) continue;
 
+      this._seenBoltIds.add(b.id);
       // Warning mark appears on any bolt the armed reverse will scrap (pos < reverseBeats)
       const showDanger = b.status === 'on_belt' && isArmedPreview && b.pos < reverseBeats;
+      const showShadow = b.status === 'on_belt';
+      const artKey = `${showDanger ? 1 : 0}|${showShadow ? 1 : 0}`;
 
-      const wrap = svgEl(
-        'g',
-        {
-          transform:
-            scale === 1
-              ? `translate(${x.toFixed(1)}, ${y.toFixed(1)})`
-              : `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${scale.toFixed(3)})`,
-          opacity: opacity.toFixed(2),
-          'data-entity': 'bolt',
-          'data-id': b.id,
-        },
-        this.entitiesLayer
-      );
-      appendBoltArt(wrap, { radius: 19, showDanger, showShadow: b.status === 'on_belt' });
+      let entry = this.activeBolts.get(b.id);
+      if (!entry) {
+        entry = this._acquireBoltEntry(b.id, artKey, showDanger, showShadow);
+      } else if (entry.artKey !== artKey) {
+        entry.wrap.replaceChildren();
+        appendBoltArt(entry.wrap, { radius: 19, showDanger, showShadow });
+        entry.artKey = artKey;
+      }
+
+      const transformStr =
+        scale === 1
+          ? `translate(${x.toFixed(1)}, ${y.toFixed(1)})`
+          : `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${scale.toFixed(3)})`;
+      const opacityStr = opacity.toFixed(2);
+      if (entry.lastTransform !== transformStr) {
+        entry.lastTransform = transformStr;
+        entry.wrap.setAttribute('transform', transformStr);
+      }
+      if (entry.lastOpacity !== opacityStr) {
+        entry.lastOpacity = opacityStr;
+        entry.wrap.setAttribute('opacity', opacityStr);
+      }
     }
 
+    for (const [id, entry] of this.activeBolts.entries()) {
+      if (!this._seenBoltIds.has(id)) {
+        entry.wrap.remove();
+        this.activeBolts.delete(id);
+        if (this.boltPool.length < 16) this.boltPool.push(entry);
+      }
+    }
+
+    this._seenRaiderIds.clear();
     // Raiders
     for (const r of curr.raiders) {
       if (r.status !== 'alive' && r.endBeat !== curr.beat) continue;
 
-      const prevR = prev.raiders.find((p) => p.id === r.id);
+      const prevR = this._prevRaiderMap.get(r.id);
       const fromCell = prevR ? prevR.pos : r.prevPos;
       const toCell = r.pos;
       const isFreshSpawn = r.spawnedOnBeat === curr.beat;
@@ -1143,6 +1420,7 @@ export class GameStageRenderer {
 
       if (opacity <= 0.02) continue;
 
+      this._seenRaiderIds.add(r.id);
       // Hit white-flash on the raider right when the riveter slams
       const slamStart = this.riveterSlams.get(r.pos);
       const hitFlash =
@@ -1151,98 +1429,243 @@ export class GameStageRenderer {
         nowMs - slamStart <= 170 &&
         prevR &&
         prevR.hp > r.hp;
+      const artKey = `${r.hp}|${r.maxHp}|${hitFlash ? 1 : 0}`;
 
-      const wrap = svgEl(
-        'g',
-        {
-          transform: `translate(${x.toFixed(1)}, ${y.toFixed(1)})`,
-          opacity: opacity.toFixed(2),
-          'data-entity': 'raider',
-          'data-id': r.id,
-        },
-        this.entitiesLayer
-      );
-      appendRaiderArt(wrap, {
-        hp: r.hp,
-        maxHp: r.maxHp,
-        scale: 1,
-        showPips: true,
-        showShadow: true,
-        hitFlash,
-      });
+      let entry = this.activeRaiders.get(r.id);
+      if (!entry) {
+        entry = this._acquireRaiderEntry(r.id, artKey, r, hitFlash);
+      } else if (entry.artKey !== artKey) {
+        entry.wrap.replaceChildren();
+        appendRaiderArt(entry.wrap, {
+          hp: r.hp,
+          maxHp: r.maxHp,
+          scale: 1,
+          showPips: true,
+          showShadow: true,
+          hitFlash,
+        });
+        entry.artKey = artKey;
+      }
+
+      const transformStr = `translate(${x.toFixed(1)}, ${y.toFixed(1)})`;
+      const opacityStr = opacity.toFixed(2);
+      if (entry.lastTransform !== transformStr) {
+        entry.lastTransform = transformStr;
+        entry.wrap.setAttribute('transform', transformStr);
+      }
+      if (entry.lastOpacity !== opacityStr) {
+        entry.lastOpacity = opacityStr;
+        entry.wrap.setAttribute('opacity', opacityStr);
+      }
+    }
+
+    for (const [id, entry] of this.activeRaiders.entries()) {
+      if (!this._seenRaiderIds.has(id)) {
+        entry.wrap.remove();
+        this.activeRaiders.delete(id);
+        if (this.raiderPool.length < 16) this.raiderPool.push(entry);
+      }
     }
   }
 
-  renderFx(nowMs) {
-    this.fxLayer.innerHTML = '';
-    this.fxList = this.fxList.filter((fx) => nowMs - fx.startMs < fx.durationMs);
+  _createFxNode(fx) {
+    if (fx.type === 'hit') {
+      const cx = CELL_XS[fx.pos] ?? CELL_XS[3];
+      const cy = RAIDER_Y - 6;
+      const g = svgEl('g', {}, this.fxLayer);
+      const ring = svgEl(
+        'circle',
+        {
+          cx,
+          cy,
+          r: 12,
+          fill: 'none',
+          stroke: fx.killed ? PALETTE.brassHi : PALETTE.bone,
+          'stroke-width': 4,
+          opacity: 0.9,
+        },
+        g
+      );
+      const count = fx.killed ? 8 : 4;
+      const spread = fx.killed ? 44 : 24;
+      const shards = [];
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count - Math.PI / 6;
+        const col = i % 3 === 0 ? PALETTE.ember : i % 3 === 1 ? PALETTE.brassHi : PALETTE.bone;
+        const rect = svgEl(
+          'rect',
+          {
+            rx: 1.5,
+            fill: col,
+            stroke: PALETTE.ink,
+            'stroke-width': 1.6,
+          },
+          g
+        );
+        shards.push({ rect, cos: Math.cos(angle), sin: Math.sin(angle) });
+      }
+      return { g, ring, shards, cx, cy, spread, killed: Boolean(fx.killed) };
+    }
 
-    for (const fx of this.fxList) {
+    if (fx.type === 'bank') {
+      const g = svgEl('g', {}, this.fxLayer);
+      svgEl(
+        'rect',
+        { x: -24, y: -14, width: 48, height: 28, rx: 9, fill: PALETTE.teal, stroke: PALETTE.ink, 'stroke-width': 2.8 },
+        g
+      );
+      const t = svgEl(
+        'text',
+        { x: 0, y: 5.5, 'text-anchor': 'middle', fill: PALETTE.ink, 'font-size': 15, 'font-weight': 900 },
+        g
+      );
+      t.textContent = '+1';
+      return { g };
+    }
+
+    if (fx.type === 'net_catch') {
+      const g = svgEl('g', { 'data-fx': 'net_catch' }, this.fxLayer);
+      svgEl(
+        'rect',
+        { x: -38, y: -14, width: 76, height: 28, rx: 9, fill: PALETTE.teal, stroke: PALETTE.ink, 'stroke-width': 2.8 },
+        g
+      );
+      svgEl('rect', { x: -33, y: -11, width: 66, height: 5.5, rx: 2.8, fill: PALETTE.tealHi, opacity: 0.65 }, g);
+      const t = svgEl(
+        'text',
+        { x: 0, y: 5, 'text-anchor': 'middle', fill: PALETTE.ink, 'font-size': 13.5, 'font-weight': 900, 'letter-spacing': 0.6 },
+        g
+      );
+      t.textContent = 'SAVED!';
+      return { g };
+    }
+
+    if (fx.type === 'scrap') {
+      const g = svgEl('g', {}, this.fxLayer);
+      svgEl(
+        'rect',
+        { x: -24, y: -14, width: 48, height: 28, rx: 9, fill: PALETTE.ember, stroke: PALETTE.ink, 'stroke-width': 2.8 },
+        g
+      );
+      const t = svgEl(
+        'text',
+        { x: 0, y: 5.5, 'text-anchor': 'middle', fill: PALETTE.bone, 'font-size': 15, 'font-weight': 900 },
+        g
+      );
+      t.textContent = '-1';
+      return { g };
+    }
+
+    if (fx.type === 'breach') {
+      const g = svgEl('g', {}, this.fxLayer);
+      svgEl(
+        'rect',
+        { x: -42, y: -14, width: 84, height: 28, rx: 9, fill: PALETTE.ember, stroke: PALETTE.ink, 'stroke-width': 2.8 },
+        g
+      );
+      const t = svgEl(
+        'text',
+        { x: 0, y: 5, 'text-anchor': 'middle', fill: PALETTE.bone, 'font-size': 12.5, 'font-weight': 900, 'letter-spacing': 0.6 },
+        g
+      );
+      t.textContent = 'BREACH!';
+      return { g };
+    }
+
+    if (fx.type === 'praise') {
+      const g = svgEl(
+        'g',
+        {
+          'data-fx': 'praise',
+          'data-praise-text': fx.text,
+          'data-praise-cell': String(fx.pos),
+        },
+        this.fxLayer
+      );
+      svgEl('rect', { x: -90, y: -17, width: 180, height: 42, rx: 12, fill: PALETTE.ink }, g);
+      svgEl(
+        'rect',
+        { x: -90, y: -21, width: 180, height: 42, rx: 12, fill: PALETTE.brass, stroke: PALETTE.ink, 'stroke-width': 3.6 },
+        g
+      );
+      svgEl('rect', { x: -84, y: -17, width: 168, height: 9, rx: 4.5, fill: PALETTE.brassHi, opacity: 0.65 }, g);
+      svgEl('rect', { x: -84, y: 13, width: 168, height: 4, rx: 2, fill: PALETTE.brassLo, opacity: 0.7 }, g);
+      svgEl('circle', { cx: -80, cy: 0, r: 2.5, fill: PALETTE.ink }, g);
+      svgEl('circle', { cx: 80, cy: 0, r: 2.5, fill: PALETTE.ink }, g);
+      const t = svgEl(
+        'text',
+        {
+          x: 0,
+          y: 7.5,
+          'text-anchor': 'middle',
+          fill: PALETTE.bone,
+          stroke: PALETTE.ink,
+          'stroke-width': 4,
+          'paint-order': 'stroke',
+          'font-size': 21.5,
+          'font-weight': 900,
+          'letter-spacing': 0.5,
+        },
+        g
+      );
+      t.textContent = fx.text;
+      return { g };
+    }
+
+    return null;
+  }
+
+  renderFx(nowMs) {
+    if (this.fxList.length === 0 && this.activeFxNodes.size === 0) return;
+
+    // Compact live FX in place to avoid allocating a new array when empty/unchanged
+    let write = 0;
+    for (let i = 0; i < this.fxList.length; i++) {
+      const fx = this.fxList[i];
+      if (nowMs - fx.startMs < fx.durationMs) {
+        this.fxList[write++] = fx;
+      }
+    }
+    this.fxList.length = write;
+
+    this._seenFxIds.clear();
+    for (let i = 0; i < this.fxList.length; i++) {
+      const fx = this.fxList[i];
+      this._seenFxIds.add(fx._id);
+      let bundle = this.activeFxNodes.get(fx._id);
+      if (!bundle) {
+        bundle = this._createFxNode(fx);
+        if (!bundle) continue;
+        this.activeFxNodes.set(fx._id, bundle);
+      }
+
       const p = clamp((nowMs - fx.startMs) / fx.durationMs, 0, 1);
       const fade = 1 - p;
 
       if (fx.type === 'hit') {
-        const cx = CELL_XS[fx.pos] ?? CELL_XS[3];
-        const cy = RAIDER_Y - 6;
+        bundle.ring.setAttribute('r', (12 + p * (bundle.killed ? 38 : 24)).toFixed(1));
+        bundle.ring.setAttribute('stroke-width', (4 * fade).toFixed(1));
+        bundle.ring.setAttribute('opacity', (fade * 0.9).toFixed(2));
 
-        // Expanding impact ring
-        svgEl(
-          'circle',
-          {
-            cx,
-            cy,
-            r: (12 + p * (fx.killed ? 38 : 24)).toFixed(1),
-            fill: 'none',
-            stroke: fx.killed ? PALETTE.brassHi : PALETTE.bone,
-            'stroke-width': (4 * fade).toFixed(1),
-            opacity: (fade * 0.9).toFixed(2),
-          },
-          this.fxLayer
-        );
-
-        // Chunky sparks / kill burst shards
-        const count = fx.killed ? 8 : 4;
-        const spread = fx.killed ? 44 : 24;
-        for (let i = 0; i < count; i++) {
-          const angle = (Math.PI * 2 * i) / count - Math.PI / 6;
-          const dist = 10 + easeOutCubic(p) * spread;
-          const sx = cx + Math.cos(angle) * dist;
-          const sy = cy + Math.sin(angle) * dist;
-          const col = i % 3 === 0 ? PALETTE.ember : i % 3 === 1 ? PALETTE.brassHi : PALETTE.bone;
-          const r = (fx.killed ? 6 : 4) * fade;
-          svgEl(
-            'rect',
-            {
-              x: (sx - r).toFixed(1),
-              y: (sy - r).toFixed(1),
-              width: (r * 2).toFixed(1),
-              height: (r * 2).toFixed(1),
-              rx: 1.5,
-              fill: col,
-              stroke: PALETTE.ink,
-              'stroke-width': 1.6,
-              opacity: fade.toFixed(2),
-            },
-            this.fxLayer
-          );
+        const dist = 10 + easeOutCubic(p) * bundle.spread;
+        const r = (bundle.killed ? 6 : 4) * fade;
+        const sizeStr = (r * 2).toFixed(1);
+        const fadeStr = fade.toFixed(2);
+        for (let j = 0; j < bundle.shards.length; j++) {
+          const sh = bundle.shards[j];
+          const sx = bundle.cx + sh.cos * dist;
+          const sy = bundle.cy + sh.sin * dist;
+          sh.rect.setAttribute('x', (sx - r).toFixed(1));
+          sh.rect.setAttribute('y', (sy - r).toFixed(1));
+          sh.rect.setAttribute('width', sizeStr);
+          sh.rect.setAttribute('height', sizeStr);
+          sh.rect.setAttribute('opacity', fadeStr);
         }
       } else if (fx.type === 'bank') {
-        // Floating +1 Teal popup rising above Till
         const py = 286 - easeOutCubic(p) * 32;
-        const g = svgEl('g', { transform: `translate(333, ${py.toFixed(1)})`, opacity: fade.toFixed(2) }, this.fxLayer);
-        svgEl(
-          'rect',
-          { x: -24, y: -14, width: 48, height: 28, rx: 9, fill: PALETTE.teal, stroke: PALETTE.ink, 'stroke-width': 2.8 },
-          g
-        );
-        const t = svgEl(
-          'text',
-          { x: 0, y: 5.5, 'text-anchor': 'middle', fill: PALETTE.ink, 'font-size': 15, 'font-weight': 900 },
-          g
-        );
-        t.textContent = '+1';
+        bundle.g.setAttribute('transform', `translate(333, ${py.toFixed(1)})`);
+        bundle.g.setAttribute('opacity', fade.toFixed(2));
       } else if (fx.type === 'net_catch') {
-        // Floating SAVED! Teal popup rising cleanly over the Chute Net
         const elapsed = Math.max(0, nowMs - fx.startMs);
         const popMs = 150;
         let scale = 1;
@@ -1252,59 +1675,17 @@ export class GameStageRenderer {
         }
         const alpha = p > 0.75 ? clamp(1 - (p - 0.75) / 0.25, 0, 1) : 1;
         const py = 230 - easeOutCubic(p) * 28;
-        const g = svgEl(
-          'g',
-          {
-            'data-fx': 'net_catch',
-            transform: `translate(46, ${py.toFixed(1)}) scale(${scale.toFixed(3)})`,
-            opacity: alpha.toFixed(2),
-          },
-          this.fxLayer
-        );
-        svgEl(
-          'rect',
-          { x: -38, y: -14, width: 76, height: 28, rx: 9, fill: PALETTE.teal, stroke: PALETTE.ink, 'stroke-width': 2.8 },
-          g
-        );
-        svgEl('rect', { x: -33, y: -11, width: 66, height: 5.5, rx: 2.8, fill: PALETTE.tealHi, opacity: 0.65 }, g);
-        const t = svgEl(
-          'text',
-          { x: 0, y: 5, 'text-anchor': 'middle', fill: PALETTE.ink, 'font-size': 13.5, 'font-weight': 900, 'letter-spacing': 0.6 },
-          g
-        );
-        t.textContent = 'SAVED!';
+        bundle.g.setAttribute('transform', `translate(46, ${py.toFixed(1)}) scale(${scale.toFixed(3)})`);
+        bundle.g.setAttribute('opacity', alpha.toFixed(2));
       } else if (fx.type === 'scrap') {
-        // Floating -1 Bone-on-Ember popup rising from Scrap Chute
         const py = 232 - easeOutCubic(p) * 30;
-        const g = svgEl('g', { transform: `translate(32, ${py.toFixed(1)})`, opacity: fade.toFixed(2) }, this.fxLayer);
-        svgEl(
-          'rect',
-          { x: -24, y: -14, width: 48, height: 28, rx: 9, fill: PALETTE.ember, stroke: PALETTE.ink, 'stroke-width': 2.8 },
-          g
-        );
-        const t = svgEl(
-          'text',
-          { x: 0, y: 5.5, 'text-anchor': 'middle', fill: PALETTE.bone, 'font-size': 15, 'font-weight': 900 },
-          g
-        );
-        t.textContent = '-1';
+        bundle.g.setAttribute('transform', `translate(32, ${py.toFixed(1)})`);
+        bundle.g.setAttribute('opacity', fade.toFixed(2));
       } else if (fx.type === 'breach') {
-        // Floating BREACH badge near Workshop Door (Bone on Ember)
         const py = 128 - easeOutCubic(p) * 24;
-        const g = svgEl('g', { transform: `translate(290, ${py.toFixed(1)})`, opacity: fade.toFixed(2) }, this.fxLayer);
-        svgEl(
-          'rect',
-          { x: -42, y: -14, width: 84, height: 28, rx: 9, fill: PALETTE.ember, stroke: PALETTE.ink, 'stroke-width': 2.8 },
-          g
-        );
-        const t = svgEl(
-          'text',
-          { x: 0, y: 5, 'text-anchor': 'middle', fill: PALETTE.bone, 'font-size': 12.5, 'font-weight': 900, 'letter-spacing': 0.6 },
-          g
-        );
-        t.textContent = 'BREACH!';
+        bundle.g.setAttribute('transform', `translate(290, ${py.toFixed(1)})`);
+        bundle.g.setAttribute('opacity', fade.toFixed(2));
       } else if (fx.type === 'praise') {
-        // Bone text on a Brass plate over the press that landed the 2nd/3rd hit, with short scale-up pop.
         const elapsed = Math.max(0, nowMs - fx.startMs);
         const popMs = Math.min(180, fx.durationMs * 0.2);
         let scale = 1;
@@ -1319,45 +1700,15 @@ export class GameStageRenderer {
         const cx = clamp(CELL_XS[fx.pos] ?? CELL_XS[3], 98, 268);
         const baseY = fx.pos === 3 ? 66 : 86;
         const py = baseY - easeOutCubic(p) * 8;
+        bundle.g.setAttribute('transform', `translate(${cx.toFixed(1)}, ${py.toFixed(1)}) scale(${scale.toFixed(3)})`);
+        bundle.g.setAttribute('opacity', alpha.toFixed(2));
+      }
+    }
 
-        const g = svgEl(
-          'g',
-          {
-            'data-fx': 'praise',
-            'data-praise-text': fx.text,
-            'data-praise-cell': String(fx.pos),
-            transform: `translate(${cx.toFixed(1)}, ${py.toFixed(1)}) scale(${scale.toFixed(3)})`,
-            opacity: alpha.toFixed(2),
-          },
-          this.fxLayer
-        );
-        svgEl('rect', { x: -90, y: -17, width: 180, height: 42, rx: 12, fill: PALETTE.ink }, g);
-        svgEl(
-          'rect',
-          { x: -90, y: -21, width: 180, height: 42, rx: 12, fill: PALETTE.brass, stroke: PALETTE.ink, 'stroke-width': 3.6 },
-          g
-        );
-        svgEl('rect', { x: -84, y: -17, width: 168, height: 9, rx: 4.5, fill: PALETTE.brassHi, opacity: 0.65 }, g);
-        svgEl('rect', { x: -84, y: 13, width: 168, height: 4, rx: 2, fill: PALETTE.brassLo, opacity: 0.7 }, g);
-        svgEl('circle', { cx: -80, cy: 0, r: 2.5, fill: PALETTE.ink }, g);
-        svgEl('circle', { cx: 80, cy: 0, r: 2.5, fill: PALETTE.ink }, g);
-        const t = svgEl(
-          'text',
-          {
-            x: 0,
-            y: 7.5,
-            'text-anchor': 'middle',
-            fill: PALETTE.bone,
-            stroke: PALETTE.ink,
-            'stroke-width': 4,
-            'paint-order': 'stroke',
-            'font-size': 21.5,
-            'font-weight': 900,
-            'letter-spacing': 0.5,
-          },
-          g
-        );
-        t.textContent = fx.text;
+    for (const [id, bundle] of this.activeFxNodes.entries()) {
+      if (!this._seenFxIds.has(id)) {
+        bundle.g.remove();
+        this.activeFxNodes.delete(id);
       }
     }
   }
