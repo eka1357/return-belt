@@ -26,6 +26,11 @@
           <div class="title-top-row">
             <button
               type="button"
+              class="title-copy-link hidden"
+              id="titleCopyLastBtn"
+            >Copy last run</button>
+            <button
+              type="button"
               class="sound-toggle-btn"
               id="titleSoundBtn"
               aria-pressed="true"
@@ -431,7 +436,10 @@
 
             <div class="modal-actions">
               <button type="button" class="btn-brass-cta" id="runEndRetryBtn">↻ RETRY SHIFT</button>
-              <button type="button" class="btn-slate-secondary" id="runEndNewRunBtn">NEW RUN</button>
+              <div class="run-end-secondary-row">
+                <button type="button" class="btn-slate-secondary" id="runEndNewRunBtn">NEW RUN</button>
+                <button type="button" class="btn-slate-secondary btn-copy-results" id="runEndCopyBtn">Copy results</button>
+              </div>
             </div>
           </div>
         </div>

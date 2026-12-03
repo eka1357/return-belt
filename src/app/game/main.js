@@ -16,6 +16,7 @@ import {
 import { cloneSnapshot } from '../../sim/engine.js';
 import { scheduleLength } from '../../sim/waves.js';
 import { gameAudio } from './audio.js';
+import { copyTextToClipboard, playtestLog } from './playtest-log.js';
 import { recordStore } from './records.js';
 import { GameStageRenderer } from './stage-renderer.js';
 import {
@@ -45,6 +46,7 @@ const screenRunEnd = document.getElementById('screenRunEnd');
 const overlayError = document.getElementById('overlayError');
 
 const playBtn = document.getElementById('playBtn');
+const titleCopyLastBtn = document.getElementById('titleCopyLastBtn');
 const titleSoundBtn = document.getElementById('titleSoundBtn');
 const titleSoundIcon = document.getElementById('titleSoundIcon');
 const titleSoundText = document.getElementById('titleSoundText');
@@ -119,6 +121,7 @@ const runEndHeartsText = document.getElementById('runEndHeartsText');
 const runEndHeartsIcons = document.getElementById('runEndHeartsIcons');
 const runEndRetryBtn = document.getElementById('runEndRetryBtn');
 const runEndNewRunBtn = document.getElementById('runEndNewRunBtn');
+const runEndCopyBtn = document.getElementById('runEndCopyBtn');
 
 // Error overlay refs
 const errorCopy = document.getElementById('errorCopy');
@@ -212,6 +215,18 @@ function renderTitleRecord() {
   renderRecordRow(titleNightShifts, snap.sets.night);
 }
 
+let titleCopyResetId = null;
+
+function renderTitleCopyLastRun() {
+  if (!titleCopyLastBtn) return;
+  const hasSaved = playtestLog.hasLastSavedReport();
+  titleCopyLastBtn.classList.toggle('hidden', !hasSaved);
+  if (!titleCopyResetId) {
+    titleCopyLastBtn.textContent = 'Copy last run';
+    titleCopyLastBtn.classList.remove('is-copied');
+  }
+}
+
 function readUrlOptions() {
   const params = new URLSearchParams(window.location.search);
   let wavesUrl = DEFAULT_WAVES_URL;
@@ -287,6 +302,7 @@ function startNewRun({ anchorSec = null, freshStart = false } = {}) {
   uiState.shift1HintDismissed = false;
   uiState.placingRiveter = false;
   uiState.movingRiveter = false;
+  playtestLog.startRun({ setKey: activeSet.key });
   beginShiftPresentation({ anchorSec, alignFirstBeatToAnchor: freshStart });
 }
 
@@ -294,6 +310,11 @@ function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = fal
   clearScheduledUi();
   const run = uiState.run;
   const s = run.shift;
+
+  playtestLog.startShiftAttempt({
+    setKey: uiState.currentWaveSetKey,
+    shiftNumber: run.shiftNumber,
+  });
 
   // Unmute bass from shift 3 and lead from shift 5, staying in phase with groove.
   gameAudio.setShiftMusicLayer(run.shiftNumber);
@@ -536,6 +557,13 @@ function advanceBeat(nowMs, beatAudioSec) {
   const lastLog = s.beatLog[s.beatLog.length - 1];
   const events = lastLog?.events || [];
 
+  playtestLog.recordBeat({
+    beat: lastLog?.beat ?? s.beat,
+    acceptedTap: Boolean(lastLog?.acceptedTap),
+    phaseBefore: lastLog?.phaseBefore,
+    events,
+  });
+
   // When Chute Net is owned, the first scrapped bolt of each shift gets catch feedback
   // (teal net flash, "SAVED!", bank-chime.wav) instead of normal scrap feedback.
   const presentedEvents = events.map((ev) => {
@@ -606,6 +634,19 @@ function advanceBeat(nowMs, beatAudioSec) {
   updateGameplayHud({ crackHeartIndex: crackedIdx, popWallet: gainedBolt });
   updateLeverUi(beatAudioSec);
 
+  if (s.finished || run.phase !== 'shift') {
+    const summary = evaluateShift(run);
+    const shiftWave = run.waves.shifts[summary.shiftNumber - 1];
+    const starRes = evaluateStars(summary, shiftWave?.parBolts);
+    playtestLog.finishShiftAttempt({
+      summary,
+      parBolts: shiftWave?.parBolts ?? null,
+      stars: starRes.stars,
+      score: run.score,
+    });
+    renderTitleCopyLastRun();
+  }
+
   if (run.phase !== 'shift') {
     uiState.pendingShiftEndAtSec = beatAudioSec + SHIFT_END_DELAY_SEC;
   }
@@ -633,6 +674,7 @@ function handleReverseTap(e) {
   }
 
   // Locked tap: shake and display "LOCKED" — never queued!
+  playtestLog.recordRejectedTap();
   uiState.lockedFlashUntilSec = nowSec + 0.46;
   gameAudio.playLocked();
   reverseLeverBtn.classList.remove('shake');
@@ -772,6 +814,11 @@ function showShopScreen() {
     run.defenders.secondRiveterCell === null && run.wallet >= run.config.costs.secondRiveter;
   uiState.placingRiveter = canPlaceRiveter;
   uiState.movingRiveter = false;
+  playtestLog.enterShop({
+    afterShift: run.shiftNumber,
+    wallet: run.wallet,
+    riveterCell: run.defenders.secondRiveterCell,
+  });
   setScreen('shop');
   renderShop();
 }
@@ -1014,6 +1061,13 @@ function renderShopBeltPreview() {
         if (placing) {
           const res = buyDefender(run, 'secondRiveter', { cell });
           if (res.ok) {
+            playtestLog.recordShopAction({
+              type: 'buy',
+              defender: 'secondRiveter',
+              cell,
+              wallet: run.wallet,
+              riveterCell: run.defenders.secondRiveterCell,
+            });
             gameAudio.playBuy();
             uiState.placingRiveter = false;
             uiState.movingRiveter = false;
@@ -1023,6 +1077,13 @@ function renderShopBeltPreview() {
         }
         const res = moveDefender(run, 'secondRiveter', { cell });
         if (res.ok) {
+          playtestLog.recordShopAction({
+            type: 'move',
+            defender: 'secondRiveter',
+            cell,
+            wallet: run.wallet,
+            riveterCell: run.defenders.secondRiveterCell,
+          });
           gameAudio.playLatch();
           uiState.movingRiveter = false;
           renderShop();
@@ -1291,6 +1352,12 @@ function renderShopCards() {
       }
       const res = buyDefender(run, id);
       if (res.ok) {
+        playtestLog.recordShopAction({
+          type: 'buy',
+          defender: id,
+          wallet: run.wallet,
+          riveterCell: run.defenders.secondRiveterCell,
+        });
         uiState.movingRiveter = false;
         gameAudio.playBuy();
         renderShop();
@@ -1311,6 +1378,13 @@ function showRunEndScreen() {
 
   const scoreRecord = recordStore.recordRunScore(run.score);
   renderTitleRecord();
+
+  playtestLog.finishRun({ reason: run.result, score: run.score });
+  renderTitleCopyLastRun();
+  if (runEndCopyBtn) {
+    runEndCopyBtn.textContent = 'Copy results';
+    runEndCopyBtn.classList.remove('is-copied');
+  }
 
   runEndScore.textContent = String(run.score);
   runEndBestScore.textContent = String(scoreRecord.bestScore);
@@ -1457,6 +1531,22 @@ function animationLoop(nowMs) {
 }
 
 // ==================== EVENT BINDINGS ====================
+if (titleCopyLastBtn) {
+  titleCopyLastBtn.addEventListener('click', async () => {
+    const text = playtestLog.getLastSavedReport();
+    if (!text) return;
+    const copied = await copyTextToClipboard(text);
+    if (!copied) return;
+    titleCopyLastBtn.textContent = 'Copied';
+    titleCopyLastBtn.classList.add('is-copied');
+    if (titleCopyResetId) clearTimeout(titleCopyResetId);
+    titleCopyResetId = setTimeout(() => {
+      titleCopyResetId = null;
+      renderTitleCopyLastRun();
+    }, 2000);
+  });
+}
+
 if (titleSoundBtn) {
   titleSoundBtn.addEventListener('click', () => {
     gameAudio.setMuted(!gameAudio.isMuted());
@@ -1510,6 +1600,10 @@ shopStartShiftBtn.addEventListener('click', () => {
   clearScheduledUi();
   gameAudio.unlock();
   if (!uiState.run || uiState.run.phase !== 'shop') return;
+  playtestLog.leaveShop({
+    wallet: uiState.run.wallet,
+    riveterCell: uiState.run.defenders.secondRiveterCell,
+  });
   startNextShift(uiState.run);
   beginShiftPresentation();
 });
@@ -1535,6 +1629,17 @@ runEndNewRunBtn.addEventListener('click', async () => {
   }
 });
 
+if (runEndCopyBtn) {
+  runEndCopyBtn.addEventListener('click', async () => {
+    const text = playtestLog.getCurrentReport();
+    if (!text) return;
+    const copied = await copyTextToClipboard(text);
+    if (!copied) return;
+    runEndCopyBtn.textContent = 'Copied';
+    runEndCopyBtn.classList.add('is-copied');
+  });
+}
+
 errorReloadBtn.addEventListener('click', () => window.location.reload());
 
 async function tryLoadOptionalWaves(url) {
@@ -1552,6 +1657,8 @@ async function tryLoadOptionalWaves(url) {
 async function boot() {
   renderSoundToggle();
   renderTitleRecord();
+  renderTitleCopyLastRun();
+  playtestLog.loadBuildHash();
   gameAudio.preloadRaw();
 
   const urlOpts = readUrlOptions();
