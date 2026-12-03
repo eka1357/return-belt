@@ -33,7 +33,7 @@
     {
       "id": "shift-3",
       "note": "Two Scrappers, two Plated. Bolt drops crowd the second Scrapper's natural pulse.",
-      "tip": "One step past the riveter, a reverse hits twice.",
+      "tip": "One step past the riveter, a reverse can hit twice.",
       "parBolts": 6,
       "entries": [
         { "beat": 3, "type": "raider", "hp": 2 },
