@@ -9,6 +9,7 @@
     "test": "node --test",
     "test:full": "node -e \"process.env.RB_FULL='1';process.exit(require('node:child_process').spawnSync(process.execPath,['--test'],{stdio:'inherit'}).status)\"",
     "verify": "node scripts/verify.mjs",
-    "publish:play": "node scripts/publish-play.mjs"
+    "publish:play": "node scripts/publish-play.mjs",
+    "replay:report": "node scripts/replay-report.mjs"
   }
 }
