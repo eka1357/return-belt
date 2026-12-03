@@ -199,6 +199,7 @@ body {
 
 .btn-brass-hero {
   position: relative;
+  overflow: hidden;
   width: min(100%, 332px);
   height: clamp(56px, 8dvh, 72px);
   border-radius: 22px;
@@ -230,11 +231,43 @@ body {
   background: var(--brass-hi);
   opacity: 0.7;
   pointer-events: none;
+  z-index: 1;
+}
+
+.play-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: var(--brass-hi);
+  opacity: 0;
+  pointer-events: none;
+  transition: width 0.12s linear, opacity 0.12s ease;
+  z-index: 0;
+}
+
+.btn-brass-hero.is-loading {
+  background: #9f752b;
+  font-size: clamp(20px, 3dvh, 25px);
+  letter-spacing: 1.4px;
+  gap: 8px;
+  transform: translateY(3px);
+  box-shadow: 0 4px 0 var(--brass-lip), 0 4px 0 4px var(--ink);
+  cursor: progress;
+}
+
+.btn-brass-hero.is-loading .play-progress-fill {
+  opacity: 0.55;
 }
 
 .btn-brass-hero:active {
   transform: translateY(4px);
   box-shadow: 0 3px 0 var(--brass-lip), 0 3px 0 4px var(--ink);
+}
+
+.play-tri,
+.play-btn-label {
+  position: relative;
+  z-index: 2;
 }
 
 .play-tri {
