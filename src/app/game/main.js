@@ -46,6 +46,9 @@ const screenRunEnd = document.getElementById('screenRunEnd');
 const overlayError = document.getElementById('overlayError');
 
 const playBtn = document.getElementById('playBtn');
+const playBtnIcon = document.getElementById('playBtnIcon');
+const playBtnLabel = document.getElementById('playBtnLabel');
+const playProgressFill = document.getElementById('playProgressFill');
 const titleCopyLastBtn = document.getElementById('titleCopyLastBtn');
 const titleSoundBtn = document.getElementById('titleSoundBtn');
 const titleSoundIcon = document.getElementById('titleSoundIcon');
@@ -142,9 +145,16 @@ titleRecordBoltIcon.innerHTML = boltIconMarkup(17);
 const DEFAULT_WAVES_URL = './data/waves.json';
 const VARIANT_WAVES_URL = './data/waves-b.json';
 
+let resolveWavesReady = null;
+const wavesReadyPromise = new Promise((resolve) => {
+  resolveWavesReady = resolve;
+});
+
 const uiState = {
   screen: 'title', // 'title' | 'gameplay' | 'shift-end' | 'shop' | 'run-end'
   waveSets: [],
+  wavesLoaded: false,
+  wavesError: null,
   nextWaveSetIndex: 0,
   currentWaveSetKey: 'day',
   run: null,
@@ -167,9 +177,37 @@ const uiState = {
   pendingShiftEndAtSec: null,
   starRevealQueue: [],
   pulseHitsByRaider: new Map(),
+  pendingPlay: false,
   startingRun: false,
   rafId: null,
 };
+
+function updatePlayButtonUi() {
+  if (!playBtn || !playBtnLabel) return;
+  const loading = uiState.pendingPlay || uiState.startingRun;
+  playBtn.classList.toggle('is-loading', loading);
+  if (loading) {
+    const audioProg = gameAudio.getCriticalProgress();
+    const wavesPart = uiState.wavesLoaded ? 5 : 0;
+    const audioPart = Math.round(audioProg.pct * 0.95);
+    const pct = uiState.wavesLoaded && audioProg.ready ? 100 : Math.min(99, wavesPart + audioPart);
+    playBtn.setAttribute('aria-busy', 'true');
+    if (playBtnIcon) playBtnIcon.classList.add('hidden');
+    playBtnLabel.textContent = pct > 0 ? `LOADING… ${pct}%` : 'LOADING…';
+    if (playProgressFill) playProgressFill.style.width = `${pct}%`;
+  } else {
+    playBtn.removeAttribute('aria-busy');
+    if (playBtnIcon) playBtnIcon.classList.remove('hidden');
+    playBtnLabel.textContent = 'PLAY';
+    if (playProgressFill) playProgressFill.style.width = '0%';
+  }
+}
+
+gameAudio.onCriticalProgress(() => {
+  if (uiState.pendingPlay || uiState.startingRun) {
+    updatePlayButtonUi();
+  }
+});
 
 function soundIconMarkup(muted) {
   if (muted) {
@@ -294,7 +332,7 @@ function startNewRun({ anchorSec = null, freshStart = false } = {}) {
   if (uiState.waveSets.length === 0) return;
   const urlOpts = readUrlOptions();
   const activeSet = uiState.waveSets[uiState.nextWaveSetIndex % uiState.waveSets.length];
-  uiState.nextWaveSetIndex = (uiState.nextWaveSetIndex + 1) % uiState.waveSets.length;
+  uiState.nextWaveSetIndex += 1;
   uiState.currentWaveSetKey = activeSet.key;
   const config = buildConfigForWaves(activeSet.waves, urlOpts);
   uiState.run = createRun(config, activeSet.waves, urlOpts.seed);
@@ -1555,14 +1593,29 @@ if (titleSoundBtn) {
 }
 
 playBtn.addEventListener('click', async () => {
-  if (uiState.waveSets.length === 0 || uiState.startingRun) return;
-  uiState.startingRun = true;
+  // Always unlock audio synchronously on tap, even before waves or audio finish loading.
   gameAudio.unlock();
+  if (uiState.wavesError) return;
+  if (uiState.pendingPlay || uiState.startingRun) {
+    updatePlayButtonUi();
+    return;
+  }
+  uiState.pendingPlay = true;
+  uiState.startingRun = true;
+  updatePlayButtonUi();
   try {
-    const musicInfo = await gameAudio.ensureMusicStarted(1);
+    const [, musicInfo] = await Promise.all([
+      wavesReadyPromise,
+      gameAudio.ensureMusicStarted(1),
+    ]);
+    if (uiState.waveSets.length === 0) return;
     startNewRun(musicInfo);
+  } catch {
+    // Fatal wave load errors are shown by boot() via overlayError.
   } finally {
+    uiState.pendingPlay = false;
     uiState.startingRun = false;
+    updatePlayButtonUi();
   }
 });
 
@@ -1644,7 +1697,7 @@ errorReloadBtn.addEventListener('click', () => window.location.reload());
 
 async function tryLoadOptionalWaves(url) {
   try {
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = await fetch(url);
     if (!res.ok) return null;
     const waves = await res.json();
     return validateWaves(waves).length === 0 ? waves : null;
@@ -1659,11 +1712,16 @@ async function boot() {
   renderTitleRecord();
   renderTitleCopyLastRun();
   playtestLog.loadBuildHash();
-  gameAudio.preloadRaw();
+  setScreen('title');
+  uiState.rafId = requestAnimationFrame(animationLoop);
 
   const urlOpts = readUrlOptions();
+  // Queue primary waves first so it isn't blocked behind audio sockets on mobile connections.
+  const primaryWavesFetch = fetch(urlOpts.wavesUrl);
+  gameAudio.preloadRaw();
+
   try {
-    const res = await fetch(urlOpts.wavesUrl, { cache: 'no-store' });
+    const res = await primaryWavesFetch;
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} loading ${urlOpts.wavesUrl}`);
     }
@@ -1672,18 +1730,25 @@ async function boot() {
     if (errors.length > 0) {
       throw new Error(`Invalid waves: ${errors.join('; ')}`);
     }
-    const waveSets = [{ key: 'day', waves: wavesA }];
-    if (!urlOpts.hasCustomWavesUrl) {
-      const wavesB = await tryLoadOptionalWaves(VARIANT_WAVES_URL);
-      if (wavesB) {
-        waveSets.push({ key: 'night', waves: wavesB });
-      }
-    }
-    uiState.waveSets = waveSets;
+    uiState.waveSets = [{ key: 'day', waves: wavesA }];
     uiState.nextWaveSetIndex = 0;
-    setScreen('title');
-    uiState.rafId = requestAnimationFrame(animationLoop);
+    uiState.wavesLoaded = true;
+    resolveWavesReady(uiState.waveSets);
+    if (uiState.pendingPlay || uiState.startingRun) {
+      updatePlayButtonUi();
+    }
+
+    // Load the alternate wave set in the background; it isn't needed until Run 2.
+    if (!urlOpts.hasCustomWavesUrl) {
+      tryLoadOptionalWaves(VARIANT_WAVES_URL).then((wavesB) => {
+        if (wavesB) {
+          uiState.waveSets.push({ key: 'night', waves: wavesB });
+        }
+      });
+    }
   } catch (err) {
+    uiState.wavesError = err;
+    resolveWavesReady(null);
     errorCopy.textContent = `Could not load ${urlOpts.wavesUrl}: ${err.message}`;
     overlayError.classList.remove('hidden');
   }

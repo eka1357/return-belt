@@ -1,12 +1,12 @@
 // Return Belt sound kit & audio-clock driver.
-// Wired directly to Codex's 13-WAV kit in ./assets/audio/ using the exact filenames,
+// Wired directly to Codex's WAV kit in ./assets/audio/ using the exact filenames,
 // linear gains, loop geometry, and headroom rule documented in assets/audio/README.md.
 //
 // Music (100 BPM -> 0.600 s quarter note -> 1.200 s belt beat = 2 music beats;
 // 8 bars = 32 quarter notes = 16 belt beats = 19.200 s = 846,720 samples @ 44.1 kHz):
-//   - workshop-groove.wav (0.560): shifts 1-5
-//   - workshop-bass.wav   (0.240): muted until shift 3, looped in phase
-//   - workshop-lead.wav   (0.170): muted until shift 5, looped in phase
+//   - workshop-groove.wav (0.560): shifts 1-5 (loaded up front for fast start)
+//   - workshop-bass.wav   (0.240): muted until shift 3 (loaded in background, joined in phase)
+//   - workshop-lead.wav   (0.170): muted until shift 5 (loaded in background, joined in phase)
 //
 // Effects (exact linear gains from assets/audio/README.md):
 //   - latch-click.wav    (0.135): tap accepted & lever armed
@@ -47,10 +47,28 @@ export const SFX_CUES = Object.freeze({
   shiftComplete: { file: 'shift-complete.wav', gain: 0.111 },
 });
 
-const ALL_FILES = [
-  ...Object.values(MUSIC_STEMS).map((s) => s.file),
-  ...Object.values(SFX_CUES).map((s) => s.file),
-];
+// Shift 1 only needs the sound effects and the groove stem; bass (shift 3) and lead (shift 5)
+// stream in the background after the run starts and join in phase with the groove.
+const SFX_FILES = Object.values(SFX_CUES).map((s) => s.file);
+const CRITICAL_FILES = [MUSIC_STEMS.groove.file, ...SFX_FILES];
+const BACKGROUND_STEM_KEYS = ['bass', 'lead'];
+
+// Approximate byte sizes used before Content-Length headers arrive so progress % rises smoothly.
+const FALLBACK_FILE_BYTES = Object.freeze({
+  'workshop-groove.wav': 1693484,
+  'latch-click.wav': 12392,
+  'locked-buzz.wav': 19890,
+  'riveter-slam.wav': 29150,
+  'double-hit.wav': 42380,
+  'triple-hit.wav': 50318,
+  'raider-kill.wav': 32678,
+  'bank-chime.wav': 38852,
+  'scrap-thud.wav': 24740,
+  'breach-alarm.wav': 58256,
+  'shop-buy.wav': 26504,
+  'one-star.wav': 52964,
+  'shift-complete.wav': 82070,
+});
 
 function readSavedMute() {
   try {
@@ -76,16 +94,33 @@ class GameAudio {
     this.effectsBus = null;
 
     this.rawBuffers = new Map(); // filename -> ArrayBuffer
+    this.rawFilePromises = new Map(); // filename -> Promise<ArrayBuffer | null>
     this.decodedBuffers = new Map(); // filename -> AudioBuffer
+    this.decodeFilePromises = new Map(); // filename -> Promise<AudioBuffer | null>
+
     this.rawPreloadPromise = null;
-    this.decodePromise = null;
+    this.criticalDecodePromise = null;
+    this.backgroundStemsPromise = null;
+
+    this.criticalFileProgress = new Map();
+    for (const file of CRITICAL_FILES) {
+      this.criticalFileProgress.set(file, {
+        loaded: 0,
+        total: FALLBACK_FILE_BYTES[file] || 40000,
+        fetched: false,
+        decoded: false,
+      });
+    }
+    this.highestCriticalPct = 0;
+    this.criticalReady = false;
+    this.progressListeners = new Set();
 
     this.muted = typeof window !== 'undefined' ? readSavedMute() : false;
 
-    // Looping music stem nodes (all 3 started on the exact same AudioContext timestamp)
+    // Looping music stem nodes (all stems locked to this.musicAnchorSec)
     this.musicStarted = false;
     this.musicAnchorSec = null;
-    this.musicNodes = null; // { groove: { source, gain }, bass: ..., lead: ... }
+    this.musicNodes = null; // { groove, bass, lead } (bass/lead attach when decoded)
     this.currentShiftLayer = 1;
 
     // Headroom tracker for simultaneous SFX cues (assets/audio/README.md Mix checks)
@@ -153,51 +188,199 @@ class GameAudio {
     return this.ctx;
   }
 
+  onCriticalProgress(listener) {
+    this.progressListeners.add(listener);
+    return () => this.progressListeners.delete(listener);
+  }
+
+  getCriticalProgress() {
+    if (this.criticalReady) {
+      return { pct: 100, ready: true };
+    }
+    let loadedBytes = 0;
+    let totalBytes = 0;
+    let decodedCount = 0;
+    for (const st of this.criticalFileProgress.values()) {
+      loadedBytes += Math.min(st.loaded, st.total);
+      totalBytes += st.total;
+      if (st.decoded) decodedCount += 1;
+    }
+    const fetchFrac = totalBytes > 0 ? loadedBytes / totalBytes : 0;
+    const decodeFrac = CRITICAL_FILES.length > 0 ? decodedCount / CRITICAL_FILES.length : 0;
+    const rawPct = Math.round(fetchFrac * 92 + decodeFrac * 8);
+    if (rawPct > this.highestCriticalPct) {
+      this.highestCriticalPct = Math.min(100, rawPct);
+    }
+    return { pct: this.highestCriticalPct, ready: false };
+  }
+
+  emitCriticalProgress() {
+    if (this.progressListeners.size === 0) return;
+    const snapshot = this.getCriticalProgress();
+    for (const fn of this.progressListeners) {
+      try {
+        fn(snapshot);
+      } catch {
+        // Ignore listener errors.
+      }
+    }
+  }
+
+  markCriticalFileFetched(file) {
+    const st = this.criticalFileProgress.get(file);
+    if (!st) return;
+    st.loaded = st.total;
+    st.fetched = true;
+    this.emitCriticalProgress();
+  }
+
+  async fetchRawFile(file, { trackCritical = false } = {}) {
+    if (this.rawBuffers.has(file)) {
+      if (trackCritical) this.markCriticalFileFetched(file);
+      return this.rawBuffers.get(file);
+    }
+    if (this.rawFilePromises.has(file)) {
+      return this.rawFilePromises.get(file);
+    }
+
+    const promise = (async () => {
+      try {
+        // Default HTTP caching lets return visits start immediately from browser cache.
+        const res = await fetch(`${AUDIO_BASE}${file}`);
+        if (!res.ok) return null;
+
+        const lenHeader = Number(res.headers.get('content-length'));
+        const st = trackCritical ? this.criticalFileProgress.get(file) : null;
+        if (st && Number.isFinite(lenHeader) && lenHeader > 0) {
+          st.total = lenHeader;
+          this.emitCriticalProgress();
+        }
+
+        let raw;
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const chunks = [];
+          let received = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength > 0) {
+              chunks.push(value);
+              received += value.byteLength;
+              if (st) {
+                if (received > st.total) st.total = received;
+                st.loaded = received;
+                this.emitCriticalProgress();
+              }
+            }
+          }
+          const merged = new Uint8Array(received);
+          let offset = 0;
+          for (const chunk of chunks) {
+            merged.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+          raw = merged.buffer;
+        } else {
+          raw = await res.arrayBuffer();
+        }
+
+        this.rawBuffers.set(file, raw);
+        return raw;
+      } catch {
+        return null;
+      } finally {
+        if (trackCritical) this.markCriticalFileFetched(file);
+      }
+    })();
+
+    this.rawFilePromises.set(file, promise);
+    return promise;
+  }
+
+  async decodeFile(file) {
+    if (this.decodedBuffers.has(file)) return this.decodedBuffers.get(file);
+    if (this.decodeFilePromises.has(file)) return this.decodeFilePromises.get(file);
+
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+
+    const promise = (async () => {
+      const raw = this.rawBuffers.get(file);
+      if (!raw) return null;
+      try {
+        const decoded = await ctx.decodeAudioData(raw.slice(0));
+        this.decodedBuffers.set(file, decoded);
+        return decoded;
+      } catch {
+        return null;
+      }
+    })();
+
+    this.decodeFilePromises.set(file, promise);
+    return promise;
+  }
+
   /**
-   * Fetch all 13 WAV files as ArrayBuffers on page load (no user gesture needed).
-   * Decoding waits until the AudioContext is unlocked on user interaction.
+   * Fetch Shift 1's critical audio (groove stem + sound effects) on page load.
+   * Bass and lead wait until after the run starts so they never compete with Shift 1 startup.
    */
   preloadRaw() {
     if (this.rawPreloadPromise) return this.rawPreloadPromise;
     this.rawPreloadPromise = Promise.all(
-      ALL_FILES.map(async (file) => {
-        if (this.rawBuffers.has(file)) return;
-        try {
-          const res = await fetch(`${AUDIO_BASE}${file}`, { cache: 'no-store' });
-          if (!res.ok) return;
-          const raw = await res.arrayBuffer();
-          this.rawBuffers.set(file, raw);
-        } catch {
-          // Stay resilient if offline or file missing.
-        }
-      })
+      CRITICAL_FILES.map((file) => this.fetchRawFile(file, { trackCritical: true }))
     );
     return this.rawPreloadPromise;
   }
 
-  async ensureDecoded() {
+  async ensureCriticalDecoded() {
     const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (this.decodePromise) return this.decodePromise;
+    if (!ctx) {
+      this.criticalReady = true;
+      this.emitCriticalProgress();
+      return;
+    }
+    if (this.criticalDecodePromise) return this.criticalDecodePromise;
 
-    this.decodePromise = (async () => {
-      await this.preloadRaw();
+    this.criticalDecodePromise = (async () => {
       await Promise.all(
-        ALL_FILES.map(async (file) => {
-          if (this.decodedBuffers.has(file)) return;
-          const raw = this.rawBuffers.get(file);
-          if (!raw) return;
-          try {
-            const decoded = await ctx.decodeAudioData(raw.slice(0));
-            this.decodedBuffers.set(file, decoded);
-          } catch {
-            // Stay silent for any clip that fails to decode.
+        CRITICAL_FILES.map(async (file) => {
+          await this.fetchRawFile(file, { trackCritical: true });
+          await this.decodeFile(file);
+          const st = this.criticalFileProgress.get(file);
+          if (st) {
+            st.decoded = true;
+            this.emitCriticalProgress();
           }
         })
       );
+      this.criticalReady = true;
+      this.highestCriticalPct = 100;
+      this.emitCriticalProgress();
     })();
 
-    return this.decodePromise;
+    return this.criticalDecodePromise;
+  }
+
+  /**
+   * Fetch and decode bass (shift 3) then lead (shift 5) in the background after Shift 1 starts,
+   * joining each stem in exact phase with the running groove as soon as it arrives.
+   */
+  preloadBackgroundStems() {
+    if (this.backgroundStemsPromise) return this.backgroundStemsPromise;
+    this.backgroundStemsPromise = (async () => {
+      for (const stemKey of BACKGROUND_STEM_KEYS) {
+        const spec = MUSIC_STEMS[stemKey];
+        if (!spec) continue;
+        const raw = await this.fetchRawFile(spec.file, { trackCritical: false });
+        if (!raw) continue;
+        const buf = await this.decodeFile(spec.file);
+        if (buf && this.musicStarted) {
+          this.attachLateStem(stemKey, buf);
+        }
+      }
+    })();
+    return this.backgroundStemsPromise;
   }
 
   /**
@@ -206,8 +389,8 @@ class GameAudio {
    */
   unlock() {
     const ctx = this.ensureContext();
-    if (ctx && !this.decodePromise) {
-      this.ensureDecoded().catch(() => {});
+    if (ctx && !this.criticalDecodePromise) {
+      this.ensureCriticalDecoded().catch(() => {});
     }
     return ctx;
   }
@@ -232,9 +415,57 @@ class GameAudio {
     return this.musicAnchorSec;
   }
 
+  getStemTargetGain(stemKey, shiftNumber) {
+    if (stemKey === 'groove') return MUSIC_STEMS.groove.gain;
+    if (stemKey === 'bass') return shiftNumber >= 3 ? MUSIC_STEMS.bass.gain : 0;
+    if (stemKey === 'lead') return shiftNumber >= 5 ? MUSIC_STEMS.lead.gain : 0;
+    return 0;
+  }
+
+  createLoopingStem(buffer, initialGain, startAt, offset = 0) {
+    const ctx = this.ctx;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = 0;
+    source.loopEnd = buffer.duration;
+
+    const gain = ctx.createGain();
+    gain.gain.value = initialGain;
+    gain.gain.setValueAtTime(initialGain, ctx.currentTime);
+
+    source.connect(gain);
+    gain.connect(this.musicBus);
+    source.start(startAt, offset);
+    return { source, gain, startedAtSec: startAt, startOffsetSec: offset, durationSec: buffer.duration };
+  }
+
   /**
-   * Start all three music stems together on one shared AudioContext timestamp, all looping.
-   * Bass is muted until shift 3; lead is muted until shift 5.
+   * Join a late-arriving stem (bass or lead) in sample-accurate phase with the groove loop.
+   */
+  attachLateStem(stemKey, buffer) {
+    if (!this.ctx || !this.musicBus || !this.musicNodes) return;
+    if (this.musicNodes[stemKey]) return;
+    if (!buffer || !buffer.duration || this.musicAnchorSec === null) return;
+
+    const ctx = this.ctx;
+    const loopLen = buffer.duration;
+    const startWhen = Math.max(this.musicAnchorSec, ctx.currentTime + 0.04);
+    const elapsed = Math.max(0, startWhen - this.musicAnchorSec);
+    const offset = ((elapsed % loopLen) + loopLen) % loopLen;
+
+    const targetGain = this.getStemTargetGain(stemKey, this.currentShiftLayer);
+    const node = this.createLoopingStem(buffer, 0, startWhen, offset);
+    if (targetGain > 0) {
+      node.gain.gain.setValueAtTime(0, startWhen);
+      node.gain.gain.linearRampToValueAtTime(targetGain, startWhen + 0.06);
+    }
+    this.musicNodes[stemKey] = node;
+  }
+
+  /**
+   * Start music as soon as Shift 1's critical audio (groove + SFX) is ready.
+   * Bass and lead stream in the background afterwards and join in phase with groove.
    * Returns { anchorSec, freshStart } so the belt beat clock locks onto beat 0 of the loop.
    */
   async ensureMusicStarted(shiftNumber = 1) {
@@ -259,10 +490,11 @@ class GameAudio {
       this.useAudioClock = true;
     }
 
-    await this.ensureDecoded();
+    await this.ensureCriticalDecoded();
 
     if (this.musicStarted) {
       this.setShiftMusicLayer(shiftNumber);
+      this.preloadBackgroundStems().catch(() => {});
       return { anchorSec: this.musicAnchorSec, freshStart: false };
     }
 
@@ -275,35 +507,35 @@ class GameAudio {
     this.musicAnchorSec = t0;
     this.currentShiftLayer = shiftNumber;
 
-    if (grooveBuf && bassBuf && leadBuf) {
-      const makeStem = (buffer, initialGain) => {
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-        source.loopStart = 0;
-        source.loopEnd = buffer.duration;
-
-        const gain = ctx.createGain();
-        gain.gain.value = initialGain;
-        gain.gain.setValueAtTime(initialGain, ctx.currentTime);
-
-        source.connect(gain);
-        gain.connect(this.musicBus);
-        return { source, gain };
-      };
-
-      const groove = makeStem(grooveBuf, MUSIC_STEMS.groove.gain);
-      const bass = makeStem(bassBuf, shiftNumber >= 3 ? MUSIC_STEMS.bass.gain : 0);
-      const lead = makeStem(leadBuf, shiftNumber >= 5 ? MUSIC_STEMS.lead.gain : 0);
-
-      // Start all three stems at the exact same audio-clock timestamp so they stay in phase.
-      groove.source.start(t0);
-      bass.source.start(t0);
-      lead.source.start(t0);
-
-      this.musicNodes = { groove, bass, lead };
-      this.musicStarted = true;
+    this.musicNodes = { groove: null, bass: null, lead: null };
+    if (grooveBuf) {
+      this.musicNodes.groove = this.createLoopingStem(
+        grooveBuf,
+        this.getStemTargetGain('groove', shiftNumber),
+        t0,
+        0
+      );
     }
+    if (bassBuf) {
+      this.musicNodes.bass = this.createLoopingStem(
+        bassBuf,
+        this.getStemTargetGain('bass', shiftNumber),
+        t0,
+        0
+      );
+    }
+    if (leadBuf) {
+      this.musicNodes.lead = this.createLoopingStem(
+        leadBuf,
+        this.getStemTargetGain('lead', shiftNumber),
+        t0,
+        0
+      );
+    }
+    this.musicStarted = true;
+
+    // Begin background download of bass (shift 3) & lead (shift 5) now that Shift 1 can play.
+    this.preloadBackgroundStems().catch(() => {});
 
     return { anchorSec: t0, freshStart: true };
   }
@@ -321,15 +553,16 @@ class GameAudio {
     const now = this.ctx.currentTime;
     const ramp = 0.035;
 
-    const setLayerGain = (gainNode, target) => {
-      gainNode.gain.cancelScheduledValues(now);
-      gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-      gainNode.gain.linearRampToValueAtTime(target, now + ramp);
+    const setLayerGain = (node, target) => {
+      if (!node || !node.gain) return;
+      node.gain.gain.cancelScheduledValues(now);
+      node.gain.gain.setValueAtTime(node.gain.gain.value, now);
+      node.gain.gain.linearRampToValueAtTime(target, now + ramp);
     };
 
-    setLayerGain(this.musicNodes.groove.gain, MUSIC_STEMS.groove.gain);
-    setLayerGain(this.musicNodes.bass.gain, shiftNumber >= 3 ? MUSIC_STEMS.bass.gain : 0);
-    setLayerGain(this.musicNodes.lead.gain, shiftNumber >= 5 ? MUSIC_STEMS.lead.gain : 0);
+    setLayerGain(this.musicNodes.groove, this.getStemTargetGain('groove', shiftNumber));
+    setLayerGain(this.musicNodes.bass, this.getStemTargetGain('bass', shiftNumber));
+    setLayerGain(this.musicNodes.lead, this.getStemTargetGain('lead', shiftNumber));
   }
 
   updateEffectsHeadroom() {
