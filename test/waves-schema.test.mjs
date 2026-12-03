@@ -56,6 +56,9 @@ function checkSchema(v, schema = SCHEMA) {
       case 'minLength':
         if (typeof v === 'string' && [...v].length < schema.minLength) return false;
         break;
+      case 'pattern':
+        if (typeof v === 'string' && !new RegExp(schema.pattern, 'u').test(v)) return false;
+        break;
       case 'maxLength':
         if (typeof v === 'string' && [...v].length > schema.maxLength) return false;
         break;
@@ -143,6 +146,9 @@ const BAD = {
   'tip of 61 characters': waves(shift([], { tip: 'x'.repeat(61) })),
   'tip a number': waves(shift([], { tip: 7 })),
   'tip null': waves(shift([], { tip: null })),
+  'tip with a line feed (Codex, PR #19)': waves(shift([], { tip: 'line one\nline two' })),
+  'tip with a carriage return': waves(shift([], { tip: 'line one\rline two' })),
+  'tip of only a line break': waves(shift([], { tip: '\n' })),
   'shift id empty': waves(shift([], { id: '' })),
   'shift id a number': waves(shift([], { id: 3 })),
   'note not a string': waves(shift([], { note: 42 })),

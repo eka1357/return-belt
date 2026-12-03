@@ -437,7 +437,8 @@ export function moveDefender(state, defender, options = {}) {
 export function getShiftPreview(state, shiftNumber) {
   const shifts = state.waves.shifts;
   if (!Number.isInteger(shiftNumber) || shiftNumber < 1 || shiftNumber > shifts.length) {
-    throw new RangeError(`shiftNumber must be an integer from 1 to ${shifts.length}, not ${shiftNumber}`);
+    // String() never throws (a template literal throws on a Symbol).
+    throw new RangeError(`shiftNumber must be an integer from 1 to ${shifts.length}, not ${String(shiftNumber)}`);
   }
   const shift = shifts[shiftNumber - 1];
   return {
@@ -507,7 +508,7 @@ export function retryShift(state) {
 export function evaluateStars(shiftResult, parBolts) {
   const hasPar = parBolts !== null && parBolts !== undefined;
   if (hasPar && (!Number.isInteger(parBolts) || parBolts < 0)) {
-    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${parBolts}`);
+    throw new RangeError(`parBolts must be an integer >= 0 or null, not ${String(parBolts)}`);
   }
   const banked = shiftResult.banks + (shiftResult.chuteNetBanks || 0);
   const noBreach = shiftResult.breaches === 0;

@@ -149,10 +149,66 @@ test('[data] both wave sets carry the same five tips, each at most 60 characters
   assert.deepEqual(tips('data/waves.json'), [
     'Reverse right after a raider passes the riveter.',
     'Bolts near the chute get scrapped. Check the loader first.',
-    'One step past the riveter, a reverse hits twice.',
+    'One step past the riveter, a reverse can hit twice.',
     'Line up two raiders, then one reverse hits both.',
     'A 4-HP Brute is coming. Use everything you built.',
   ]);
   assert.deepEqual(tips('data/waves-b.json'), tips('data/waves.json'));
   for (const tip of tips('data/waves.json')) assert.ok([...tip].length <= 60, tip);
+});
+
+// ---------- Codex's reproductions on PR #19 ----------
+
+/** Play one shift alone with taps on the given beats; per tap, the HP each raider lost in that pulse (4 beats). */
+function hitsPerTap(shift, tapBeats) {
+  const run = api.createRun({ shiftCount: 1 }, { version: 1, shifts: [shift] }, 0);
+  const taps = new Set(tapBeats);
+  const pulses = new Map();
+  let beat = 0;
+  while (run.phase === 'shift') {
+    beat++;
+    const hpBefore = new Map(run.shift.raiders.filter((r) => r.status === 'alive').map((r) => [r.id, r.hp]));
+    api.stepBeat(run, taps.has(beat));
+    for (const tap of tapBeats) {
+      if (beat < tap || beat > tap + 3) continue;
+      const hits = pulses.get(tap) || {};
+      for (const r of run.shift.raiders) {
+        const was = hpBefore.get(r.id);
+        if (was !== undefined && r.hp < was) hits[r.id] = (hits[r.id] || 0) + (was - r.hp);
+      }
+      pulses.set(tap, hits);
+    }
+  }
+  return pulses;
+}
+
+test('[data] shift 3\'s tip says "can hit twice": a Scrapper one step past the riveter dies on the first return hit, a Plated takes two (Codex, PR #19)', () => {
+  // Par taps on shift 3 (solver, see the PR): a reverse with a 2-HP raider on cell 4 hits it twice.
+  for (const [rel, parTaps, doubleTap] of [['data/waves.json', [8, 14, 20, 28, 41], 20], ['data/waves-b.json', [8, 26, 30, 36, 42], 42]]) {
+    const shift = readJson(rel).shifts[2];
+    assert.equal(shift.tip, 'One step past the riveter, a reverse can hit twice.');
+    // Codex: forward six beats, tap on beat 7 with the first Scrapper (1 HP left) on cell 4.
+    const once = hitsPerTap(shift, [7]).get(7);
+    assert.deepEqual(Object.values(once), [1], `${rel}: the Scrapper takes one hit and dies`);
+    const par = hitsPerTap(shift, parTaps).get(doubleTap);
+    assert.deepEqual(Object.values(par), [2], `${rel}: the reverse on beat ${doubleTap} hits one raider twice`);
+  }
+});
+
+test('[data] a tip with a line break is refused by validateWaves and createRun (Codex, PR #19)', () => {
+  for (const tip of ['line one\nline two', 'line one\rline two', 'a\r\nb', '\n']) {
+    const waves = readJson('data/waves.json');
+    waves.shifts[0].tip = tip;
+    assert.match(api.validateWaves(waves).join(), /shifts\[0\]\.tip must be one line \(no line breaks\)/, JSON.stringify(tip));
+    assert.throws(() => api.createRun({}, waves, 1), /tip must be one line/, JSON.stringify(tip));
+  }
+});
+
+test('[preview] getShiftPreview throws RangeError, never TypeError, for any shift number that is not an integer from 1 to shiftCount (Codex, PR #19)', () => {
+  const run = api.createRun({}, readJson('data/waves.json'), 1);
+  for (const bad of [Symbol('invalid'), Symbol.iterator, {}, [], [1], () => 1, 1n, true, '2', ' 1', 0, -1, 6, 2.5, NaN, Infinity, -Infinity, null, undefined]) {
+    assert.throws(() => api.getShiftPreview(run, bad), (e) => e instanceof RangeError && /shiftNumber must be an integer from 1 to 5/.test(e.message), String(bad));
+  }
+  // evaluateStars' parBolts check had the same TypeError.
+  assert.throws(() => api.evaluateStars(run.history[0] || api.evaluateShift(run), Symbol('par')), RangeError);
 });
