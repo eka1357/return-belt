@@ -84,6 +84,7 @@ export interface BeltConfig {
   overtime: boolean; // Overtime: after the last shift, endless laps of the wave set (off by default)
   overtimeHpBonus: number; // Overtime: HP added to every raider per lap, never above OVERTIME_HP_CAP
   overtimeBeatMs: number; // Overtime: beat length of overtime shifts, presentation only
+  overtimeRearmBeats: number; // Overtime: rearmBeats of overtime shifts
 }
 
 /** Overtime raises raider HP at run time, but never above this. */
@@ -109,6 +110,7 @@ export const DEFAULT_BELT_CONFIG: BeltConfig = {
   overtime: false,
   overtimeHpBonus: 1,
   overtimeBeatMs: 900,
+  overtimeRearmBeats: 3,
 };
 
 export interface ConfigOverrides {
@@ -131,6 +133,7 @@ export interface ConfigOverrides {
   overtime?: boolean;
   overtimeHpBonus?: number;
   overtimeBeatMs?: number;
+  overtimeRearmBeats?: number;
 }
 
 function isNonNegInt(v: unknown): boolean {
@@ -162,12 +165,13 @@ export function resolveConfig(overrides: ConfigOverrides = {}): BeltConfig {
     overtime: pick('overtime'),
     overtimeHpBonus: pick('overtimeHpBonus'),
     overtimeBeatMs: pick('overtimeBeatMs'),
+    overtimeRearmBeats: pick('overtimeRearmBeats'),
   };
   const errors: string[] = [];
   const intKeys = [
     'cellCount', 'loaderCell', 'doorCell', 'reverseBeats', 'rearmBeats', 'riveterDamage',
     'beatMs', 'testBeatMs', 'startingHearts', 'maxHearts', 'shiftCount', 'capExtraBeats',
-    'overtimeHpBonus', 'overtimeBeatMs',
+    'overtimeHpBonus', 'overtimeBeatMs', 'overtimeRearmBeats',
   ];
   for (const key of intKeys) {
     if (!isNonNegInt((cfg as any)[key])) errors.push(`${key} must be a non-negative integer`);
@@ -1041,6 +1045,7 @@ function buildShiftState(run: RunState): BeltState {
   });
   const shiftConfig = { ...copyConfig(run.config), riveterCells: riveterCellsFor(run.config, run.defenders) };
   if (place.overtime) shiftConfig.beatMs = run.config.overtimeBeatMs;
+  if (place.overtime) shiftConfig.rearmBeats = run.config.overtimeRearmBeats;
   const state = createBelt({
     entries,
     config: shiftConfig,
@@ -1284,6 +1289,7 @@ export interface ShiftInfo {
   waveShiftNumber: number; // which shift of the wave set it plays
   hpBonus: number; // lap x overtimeHpBonus (HP stays at most OVERTIME_HP_CAP)
   beatMs: number; // beatMs, or overtimeBeatMs in Overtime
+  rearmBeats: number; // rearmBeats, or overtimeRearmBeats in Overtime: rearm segments to draw
   parBolts: number | null; // null in Overtime (no par, no stars) or without one
 }
 
@@ -1301,6 +1307,7 @@ export function getShiftInfo(run: RunState, shiftNumber: number = run.shiftNumbe
     waveShiftNumber: place.waveShiftNumber,
     hpBonus: place.hpBonus,
     beatMs: place.overtime ? cfg.overtimeBeatMs : cfg.beatMs,
+    rearmBeats: place.overtime ? cfg.overtimeRearmBeats : cfg.rearmBeats,
     parBolts: place.overtime || par === undefined ? null : par,
   };
 }

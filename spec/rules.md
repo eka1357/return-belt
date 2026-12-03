@@ -290,6 +290,11 @@ before until the UI turns it on. With `overtime: true`:
   bonus is added at run time, and `getShiftPreview` shows the boosted HP.
 - Overtime shifts use `overtimeBeatMs` (900) as their beat (presentation only:
   the shift's `config.beatMs`).
+- In Overtime shifts the lever re-arms one beat slower: `overtimeRearmBeats`
+  (3) forward beats after a pulse instead of `rearmBeats` (2) (the shift's
+  `config.rearmBeats`). Without it a bot that taps after every raider passes
+  the riveter never loses a heart in Overtime; with it that bot breaches in
+  lap 1, while every lap-1 shift can still be cleared without a breach.
 - Overtime shifts have no par and no stars: `evaluateStars` on an overtime
   summary returns `stars: 0`, `parBolts`, `twoStarBolts` and `threeStarBolts`
   null and `overtime: true`, whatever par is passed. Regular results are
@@ -301,11 +306,13 @@ before until the UI turns it on. With `overtime: true`:
 For the UI, each shift summary carries `lap` and `overtime`, and
 `getShiftInfo(state, shiftNumber = state.shiftNumber)` (pure) returns
 `{ shiftNumber, lap, overtime, overtimeShiftNumber, waveShiftNumber, hpBonus,
-beatMs, parBolts }`: `overtimeShiftNumber` counts 1, 2, ... from the first
-overtime shift (null before), `parBolts` is null in Overtime. With Overtime on,
+beatMs, rearmBeats, parBolts }`: `overtimeShiftNumber` counts 1, 2, ... from
+the first overtime shift (null before), `rearmBeats` is the number of rearm
+segments to draw (`overtimeRearmBeats` in Overtime), `parBolts` is null in
+Overtime. With Overtime on,
 `getShiftInfo` and `getShiftPreview` accept any integer shift number from 1 up;
 with it off, 1 to `shiftCount`. Anything else throws `RangeError`.
-[`[overtime] off by default: config.overtime is false and the run ends after the last shift as before`, `[overtime] on: after the last shift a shop opens and the run goes on through laps of the same wave set`, `[overtime] lap k adds k x overtimeHpBonus HP to every raider, never above OVERTIME_HP_CAP`, `[overtime] overtime shifts have no par and no stars; the score keeps counting; the run ends at zero hearts`, `[overtime] retry, buying and moving work in overtime; retry replays the same overtime shift`, `[overtime] getShiftInfo and getShiftPreview reject bad shift numbers; getShiftInfo is pure`, all in `test/overtime.test.mjs`; `[port] BeltSim.ts matches the run API through Overtime: laps of data/waves.json with boosted raiders, a shop after every shift, no stars`]
+[`[overtime] off by default: config.overtime is false and the run ends after the last shift as before`, `[overtime] on: after the last shift a shop opens and the run goes on through laps of the same wave set`, `[overtime] lap k adds k x overtimeHpBonus HP to every raider, never above OVERTIME_HP_CAP`, `[overtime] the lever re-arms in overtimeRearmBeats in overtime shifts, rearmBeats in regular ones`, `[overtime] overtime shifts have no par and no stars; the score keeps counting; the run ends at zero hearts`, `[overtime] retry, buying and moving work in overtime; retry replays the same overtime shift`, `[overtime] getShiftInfo and getShiftPreview reject bad shift numbers; getShiftInfo is pure`, all in `test/overtime.test.mjs`; `[port] BeltSim.ts matches the run API through Overtime: laps of data/waves.json with boosted raiders, a shop after every shift, no stars`]
 
 ## Prototype compatibility
 
@@ -391,6 +398,7 @@ per run with `createRun(config, …)`.
 | `overtime` | false | Overtime: after the last shift, endless laps of the wave set (see Overtime) |
 | `overtimeHpBonus` | 1 | Overtime: HP added to every raider per lap at run time, total capped at `OVERTIME_HP_CAP` (5) |
 | `overtimeBeatMs` | 900 | Overtime: beat length of overtime shifts (presentation only) |
+| `overtimeRearmBeats` | 3 | Overtime: forward rearm beats per pulse in overtime shifts (replaces `rearmBeats`) |
 
 Raider HP (2 to 4) belongs to the wave format, not config: see
 `data/waves.schema.json` and `validateWaves` in `src/sim/waves.js`. The two

@@ -134,6 +134,7 @@ test('[config] defaults are the prototype values and every constant is overridab
     overtime: false,
     overtimeHpBonus: 1,
     overtimeBeatMs: 900,
+    overtimeRearmBeats: 3,
   });
   assert.ok(Object.isFrozen(DEFAULT_CONFIG));
   // Overtime keys (P1): overridable, checked like every other number; the HP cap is 5.
@@ -143,6 +144,9 @@ test('[config] defaults are the prototype values and every constant is overridab
   );
   assert.throws(() => resolveConfig({ overtimeHpBonus: -1 }), /overtimeHpBonus/);
   assert.throws(() => resolveConfig({ overtimeBeatMs: 1.5 }), /overtimeBeatMs/);
+  assert.equal(resolveConfig({ overtimeRearmBeats: 0 }).overtimeRearmBeats, 0);
+  assert.throws(() => resolveConfig({ overtimeRearmBeats: -1 }), /overtimeRearmBeats/);
+  assert.throws(() => resolveConfig({ overtimeRearmBeats: '3' }), /overtimeRearmBeats/);
   assert.equal(OVERTIME_HP_CAP, 5);
   assert.equal(api.OVERTIME_HP_CAP, 5);
   assert.equal(resolveConfig({ costs: { chuteNet: 2 } }).costs.secondRiveter, 8, 'partial costs keep other defaults');

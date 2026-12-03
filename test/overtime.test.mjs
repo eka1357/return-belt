@@ -1,7 +1,8 @@
 // Overtime (spec/rules.md, "Overtime"): off by default; when config.overtime is
 // on, the run continues after the last shift through endless laps of the wave
 // set, a shop after every shift, raiders +lap x overtimeHpBonus HP (capped at
-// OVERTIME_HP_CAP), beat overtimeBeatMs, no par or stars, until hearts run out.
+// OVERTIME_HP_CAP), beat overtimeBeatMs, lever re-arm overtimeRearmBeats, no
+// par or stars, until hearts run out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -49,12 +50,12 @@ test('[overtime] off by default: config.overtime is false and the run ends after
 test('[overtime] on: after the last shift a shop opens and the run goes on through laps of the same wave set', () => {
   const run = api.createRun({ overtime: true }, WAVES, 1);
   playTo(run, 5);
-  assert.deepEqual(api.getShiftInfo(run), { shiftNumber: 5, lap: 0, overtime: false, overtimeShiftNumber: null, waveShiftNumber: 5, hpBonus: 0, beatMs: 1200, parBolts: 8 });
+  assert.deepEqual(api.getShiftInfo(run), { shiftNumber: 5, lap: 0, overtime: false, overtimeShiftNumber: null, waveShiftNumber: 5, hpBonus: 0, beatMs: 1200, rearmBeats: 2, parBolts: 8 });
   api.runShift(run, afterRiveter);
   assert.equal(run.phase, 'shop', 'a shop after shift 5');
   api.startNextShift(run);
   assert.equal(run.shiftNumber, 6);
-  assert.deepEqual(api.getShiftInfo(run), { shiftNumber: 6, lap: 1, overtime: true, overtimeShiftNumber: 1, waveShiftNumber: 1, hpBonus: 1, beatMs: 900, parBolts: null });
+  assert.deepEqual(api.getShiftInfo(run), { shiftNumber: 6, lap: 1, overtime: true, overtimeShiftNumber: 1, waveShiftNumber: 1, hpBonus: 1, beatMs: 900, rearmBeats: 3, parBolts: null });
   assert.equal(run.shift.shiftId, WAVES.shifts[0].id, 'overtime shift 1 replays wave shift 1');
   assert.equal(run.shift.config.beatMs, 900, 'overtime shifts carry overtimeBeatMs');
   // Every overtime shift is followed by a shop, whatever shopAfterShifts says.
@@ -65,8 +66,8 @@ test('[overtime] on: after the last shift a shop opens and the run goes on throu
     assert.equal(run.phase, 'shop', `shop after shift ${n}`);
     api.startNextShift(run);
   }
-  assert.deepEqual(api.getShiftInfo(run, 11), { shiftNumber: 11, lap: 2, overtime: true, overtimeShiftNumber: 6, waveShiftNumber: 1, hpBonus: 2, beatMs: 900, parBolts: null });
-  assert.deepEqual(api.getShiftInfo(run, 15), { shiftNumber: 15, lap: 2, overtime: true, overtimeShiftNumber: 10, waveShiftNumber: 5, hpBonus: 2, beatMs: 900, parBolts: null });
+  assert.deepEqual(api.getShiftInfo(run, 11), { shiftNumber: 11, lap: 2, overtime: true, overtimeShiftNumber: 6, waveShiftNumber: 1, hpBonus: 2, beatMs: 900, rearmBeats: 3, parBolts: null });
+  assert.deepEqual(api.getShiftInfo(run, 15), { shiftNumber: 15, lap: 2, overtime: true, overtimeShiftNumber: 10, waveShiftNumber: 5, hpBonus: 2, beatMs: 900, rearmBeats: 3, parBolts: null });
 });
 
 test('[overtime] lap k adds k x overtimeHpBonus HP to every raider, never above OVERTIME_HP_CAP', () => {
@@ -87,6 +88,45 @@ test('[overtime] lap k adds k x overtimeHpBonus HP to every raider, never above 
   assert.deepEqual(bonus2.shift.raiders.map((r) => [r.hp, r.maxHp]), [[4, 4]], 'lap 1 with overtimeHpBonus 2: 2 + 2');
   const zero = api.createRun({ overtime: true, overtimeHpBonus: 0 }, tinyWaves([]), 1);
   assert.deepEqual(api.getShiftPreview(zero, 30).raiders, [2], 'overtimeHpBonus 0 adds nothing');
+});
+
+/** Beats from a tap on a ready lever until it is ready again, in the current shift. */
+function leverCycle(run) {
+  while (run.shift.phase !== 'ready') api.stepBeat(run, false);
+  api.stepBeat(run, true);
+  let beats = 1;
+  while (run.shift.phase !== 'ready') {
+    api.stepBeat(run, false);
+    beats++;
+  }
+  return beats;
+}
+
+test('[overtime] the lever re-arms in overtimeRearmBeats in overtime shifts, rearmBeats in regular ones', () => {
+  assert.equal(api.DEFAULT_CONFIG.overtimeRearmBeats, 3);
+  const quiet = { version: 1, shifts: [1, 2, 3, 4, 5].map((n) => shiftOf(bolts(40), `s${n}`)) };
+  for (const [cfg, regular, overtime] of [
+    [{ overtime: true }, 2, 3],
+    [{ overtime: true, rearmBeats: 1, overtimeRearmBeats: 5 }, 1, 5],
+    [{ overtime: true, overtimeRearmBeats: 0 }, 2, 0],
+  ]) {
+    const run = api.createRun(cfg, quiet, 1);
+    playTo(run, 5, noTaps);
+    assert.equal(api.getShiftInfo(run).rearmBeats, regular);
+    assert.equal(run.shift.config.rearmBeats, regular);
+    const reverse = run.config.reverseBeats;
+    assert.equal(leverCycle(run), reverse + regular, `regular shift, ${JSON.stringify(cfg)}`);
+    playTo(run, 6, noTaps);
+    assert.equal(api.getShiftInfo(run).rearmBeats, overtime);
+    assert.equal(run.shift.config.rearmBeats, overtime);
+    assert.equal(leverCycle(run), reverse + overtime, `overtime shift, ${JSON.stringify(cfg)}`);
+    assert.equal(api.getShiftInfo(run, 5).rearmBeats, regular, 'shift info for a regular shift');
+    assert.equal(api.getShiftInfo(run, 17).rearmBeats, overtime, 'and for a later lap');
+  }
+  // Off by default: no overtime shifts, rearmBeats throughout.
+  const off = api.createRun({ overtimeRearmBeats: 6 }, quiet, 1);
+  assert.equal(api.getShiftInfo(off).rearmBeats, 2);
+  assert.equal(leverCycle(off), off.config.reverseBeats + 2);
 });
 
 test('[overtime] overtime shifts have no par and no stars; the score keeps counting; the run ends at zero hearts', () => {

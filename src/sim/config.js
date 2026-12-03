@@ -26,10 +26,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Overtime (off until the UI turns it on): after the last shift the run goes
   // on through laps of the same shifts, a shop after every shift. Lap k adds
   // k x overtimeHpBonus HP to every raider (never above OVERTIME_HP_CAP) and
-  // uses a beat of overtimeBeatMs. Wave data keeps raiders at 2 to 4 HP.
+  // uses a beat of overtimeBeatMs; the lever re-arms in overtimeRearmBeats
+  // instead of rearmBeats. Wave data keeps raiders at 2 to 4 HP.
   overtime: false,
   overtimeHpBonus: 1,
   overtimeBeatMs: 900,
+  overtimeRearmBeats: 3,
 });
 
 function isNonNegInt(v) {
@@ -57,7 +59,7 @@ export function resolveConfig(overrides = {}) {
   for (const key of [
     'cellCount', 'loaderCell', 'doorCell', 'reverseBeats', 'rearmBeats', 'riveterDamage',
     'beatMs', 'testBeatMs', 'startingHearts', 'maxHearts', 'shiftCount', 'capExtraBeats',
-    'overtimeHpBonus', 'overtimeBeatMs',
+    'overtimeHpBonus', 'overtimeBeatMs', 'overtimeRearmBeats',
   ]) {
     if (!isNonNegInt(cfg[key])) errors.push(`${key} must be a non-negative integer`);
   }

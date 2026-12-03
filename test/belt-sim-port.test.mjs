@@ -294,7 +294,7 @@ const RUN_CONFIGS = [
   ['hearts start full, cap 1 beat after the schedule', { costs: { secondRiveter: 1, chuteNet: 1, doorPlate: 0, secondDoorPlate: 0 }, startingHearts: 3, maxHearts: 3, capExtraBeats: 1 }],
   ['two cheap door plates, 1 of 5 hearts', { costs: { secondRiveter: 3, chuteNet: 2, doorPlate: 1, secondDoorPlate: 2 }, startingHearts: 1, maxHearts: 5 }],
   // Overtime: laps of TEST_WAVES until hearts run out; +2 HP a lap so runs end.
-  ['Overtime, 2 hearts, +2 HP a lap, cheap shop', { overtime: true, overtimeHpBonus: 2, overtimeBeatMs: 700, startingHearts: 2, costs: { secondRiveter: 2, chuteNet: 1, doorPlate: 2, secondDoorPlate: 3 } }],
+  ['Overtime, 2 hearts, +2 HP a lap, cheap shop', { overtime: true, overtimeHpBonus: 2, overtimeBeatMs: 700, overtimeRearmBeats: 4, startingHearts: 2, costs: { secondRiveter: 2, chuteNet: 1, doorPlate: 2, secondDoorPlate: 3 } }],
 ];
 const DEFENDER_CHOICES = ['secondRiveter', 'chuteNet', 'doorPlate', 'doorPlate', 'laser'];
 
@@ -435,7 +435,7 @@ const CONFIGS = [
   {}, { cellCount: 8 }, { cellCount: 8, doorCell: 7, secondRiveterCells: [1, 2, 4, 5, 6] }, { loaderCell: 1 }, { reverseBeats: 0 },
   { reverseBeats: 3, rearmBeats: 0 }, { startingHearts: 6 }, { riveterCells: [0] }, { secondRiveterCells: [6, 2.5] },
   { costs: { chuteNet: -1 } }, { beatMs: 1.5 }, { maxHearts: 'x' }, { capExtraBeats: -2, shiftCount: 0.5 },
-  { overtimeHpBonus: -1 }, { overtimeBeatMs: 2.5 }, { overtime: 1 }, { overtime: 'yes' }, { overtime: null }, { overtime: true }, { overtime: false, overtimeHpBonus: 0 }, { overtimeHpBonus: 3, overtimeBeatMs: 600 }, { costs: { secondDoorPlate: -3 } }, { costs: { secondDoorPlate: 4, laser: 'x' } },
+  { overtimeHpBonus: -1 }, { overtimeBeatMs: 2.5 }, { overtimeRearmBeats: -2 }, { overtimeRearmBeats: '3' }, { overtime: true, overtimeRearmBeats: 0 }, { overtime: 1 }, { overtime: 'yes' }, { overtime: null }, { overtime: true }, { overtime: false, overtimeHpBonus: 0 }, { overtimeHpBonus: 3, overtimeBeatMs: 600 }, { costs: { secondDoorPlate: -3 } }, { costs: { secondDoorPlate: 4, laser: 'x' } },
 ];
 const SETUPS = [
   { raiders: [{ pos: 4, hp: 1 }, { id: 'R1', pos: 2, hp: 2 }], bolts: [{ pos: 1 }, { pos: 2 }], loads: [{ beat: 3 }], entries: [{ beat: 2, type: 'raider', hp: 3 }, { beat: 3, type: 'bolt', id: 'L1' }] },
@@ -525,6 +525,7 @@ export function overtimeSuite(port, stats = {}) {
       }
       same(port.getShiftInfo(ts), api.getShiftInfo(js), () => `${at()}: shift info`);
       same(ts.shift.config.beatMs, js.shift.config.beatMs, () => `${at()}: the shift's beatMs`);
+      same(ts.shift.config.rearmBeats, js.shift.config.rearmBeats, () => `${at()}: the shift's rearmBeats`);
       driveShift(port, js, ts, idle && js.shift.overtime ? () => false : afterRiveterTap(js), at);
       shifts++;
       const last = js.history[js.history.length - 1];
@@ -696,7 +697,7 @@ export const ENGINE_RULES = [
   ['waves: raider HP 2 to 4', 'e.hp < RAIDER_HP_MIN || e.hp > RAIDER_HP_MAX', 'e.hp < RAIDER_HP_MIN'],
   ['waves: no duplicate IDs', 'if (seenIds[e.id]) errors.push', 'if (false) errors.push'],
   ['config: integers', "if (!isNonNegInt((cfg as any)[key])) errors.push(`${key} must be a non-negative integer`);", ''],
-  ['config: Overtime keys checked', "    'overtimeHpBonus', 'overtimeBeatMs',\n  ];", '  ];'],
+  ['config: Overtime keys checked', "    'overtimeHpBonus', 'overtimeBeatMs', 'overtimeRearmBeats',\n  ];", '  ];'],
   ['config: Overtime defaults', 'overtimeHpBonus: 1,', 'overtimeHpBonus: 2,'],
   ['waves: parBolts an integer >= 0', 'if (shift.parBolts !== undefined && (!parOk || shift.parBolts < 0)) errors.push', 'if (false) errors.push'],
   ['waves: parBolts at most the bolt entries', 'if (parOk && shift.parBolts > boltEntries) {', 'if (false) {'],
@@ -771,6 +772,8 @@ export const ENGINE_RULES = [
   ['Overtime HP is capped', 'Math.max(hp, Math.min(OVERTIME_HP_CAP, hp + bonus))', 'hp + bonus'],
   ['Overtime raiders board boosted', "if (e.type === 'raider') entry.hp = boostedHp(e.hp as number, place.hpBonus);", "if (e.type === 'raider') entry.hp = e.hp;"],
   ['Overtime shifts use overtimeBeatMs', '  if (place.overtime) shiftConfig.beatMs = run.config.overtimeBeatMs;\n', ''],
+  ['Overtime shifts use overtimeRearmBeats', '  if (place.overtime) shiftConfig.rearmBeats = run.config.overtimeRearmBeats;\n', ''],
+  ['shift info: rearm beats', 'rearmBeats: place.overtime ? cfg.overtimeRearmBeats : cfg.rearmBeats,', 'rearmBeats: cfg.rearmBeats,'],
   ['shift info: overtime shift number', 'overtimeShiftNumber: place.overtime ? shiftNumber - cfg.shiftCount : null,', 'overtimeShiftNumber: place.overtime ? shiftNumber : null,'],
   ['shift info: beat length', 'beatMs: place.overtime ? cfg.overtimeBeatMs : cfg.beatMs,', 'beatMs: cfg.beatMs,'],
   ['shift info: no par in Overtime', 'parBolts: place.overtime || par === undefined ? null : par,', 'parBolts: par === undefined ? null : par,'],

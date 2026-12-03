@@ -38,6 +38,7 @@ export { validateWaves } from './waves.js';
  * @property {boolean}  [overtime=false]     Overtime: after the last shift, endless laps of the wave set (rules.md, Overtime).
  * @property {number}   [overtimeHpBonus=1]  Overtime: HP added to every raider per lap, capped at OVERTIME_HP_CAP (5).
  * @property {number}   [overtimeBeatMs=900] Overtime: beat length of overtime shifts (presentation only).
+ * @property {number}   [overtimeRearmBeats=3] Overtime: rearmBeats of overtime shifts.
  */
 
 /**
@@ -194,6 +195,7 @@ function buildShiftState(run) {
   }));
   const shiftConfig = { ...run.config, riveterCells: riveterCellsFor(run) };
   if (place.overtime) shiftConfig.beatMs = run.config.overtimeBeatMs;
+  if (place.overtime) shiftConfig.rearmBeats = run.config.overtimeRearmBeats;
   const state = createInitialState(
     { raiders: [], bolts: [], loads: [], entries },
     {
@@ -498,6 +500,8 @@ export function getShiftPreview(state, shiftNumber) {
  * @property {number} waveShiftNumber         Which shift of the wave set it plays (1 to shiftCount).
  * @property {number} hpBonus                 HP added to every raider (lap x overtimeHpBonus; HP stays at most OVERTIME_HP_CAP).
  * @property {number} beatMs                  config.beatMs, or overtimeBeatMs in Overtime.
+ * @property {number} rearmBeats              Forward beats before the lever is ready again after a pulse:
+ *                                            config.rearmBeats, or overtimeRearmBeats in Overtime.
  * @property {number|null} parBolts           The wave shift's parBolts; null in Overtime (no par, no stars) or without one.
  */
 
@@ -523,6 +527,7 @@ export function getShiftInfo(state, shiftNumber = state.shiftNumber) {
     waveShiftNumber: place.waveShiftNumber,
     hpBonus: place.hpBonus,
     beatMs: place.overtime ? cfg.overtimeBeatMs : cfg.beatMs,
+    rearmBeats: place.overtime ? cfg.overtimeRearmBeats : cfg.rearmBeats,
     parBolts: place.overtime || par === undefined ? null : par,
   };
 }
