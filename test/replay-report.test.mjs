@@ -107,3 +107,62 @@ test('[replay] CRLF (as the Copy results button writes it on Windows) and LF rep
   assert.deepEqual(parseReport(crlf), parseReport(lf));
   assert.equal(parseReport(crlf).entries.length, 10);
 });
+
+// ---------- Overtime (Codex, PR #28) ----------
+// Recorded from the game (?overtime=1, day set, 390x844) as Codex played it on
+// #28: buy nothing, tap right after each raider passes the riveter, continue
+// into Overtime and copy the results after the loss (score 36, OT 3).
+const OT_FIXTURE = path.join(ROOT, 'test/fixtures/report-overtime.txt');
+const OT_REPORT = fs.readFileSync(OT_FIXTURE, 'utf8');
+
+test('[replay] an Overtime report replays: laps, the HP bonus and cap, the 3-beat re-arm, the shops between Overtime shifts and the OT count (Codex, PR #28)', () => {
+  const report = parseReport(OT_REPORT);
+  assert.equal(report.end, 'out_of_hearts');
+  assert.equal(report.score, 36);
+  assert.equal(report.otSurvived, 3);
+  assert.deepEqual(report.entries.map((e) => e.label), [
+    'S1#1', 'Shop1', 'S2#1', 'Shop2', 'S3#1', 'Shop3', 'S4#1', 'Shop4', 'S5#1', 'Shop5',
+    'OT1.1', 'Shop OT1.1', 'OT1.2', 'Shop OT1.2', 'OT1.3', 'Shop OT1.3', 'OT1.4',
+  ]);
+  const result = replayReport(report);
+  assert.equal(hasMismatch(result), false, formatReplay(result));
+  assert.equal(result.replayScore, 36);
+  assert.equal(result.replayOtSurvived, 3);
+  const ot = result.attempts.filter((a) => a.entry.overtime);
+  assert.deepEqual(ot.map((a) => a.entry.shift), [6, 7, 8, 9], 'OT1.n is shift 5 + n');
+  for (const a of ot) {
+    assert.equal(a.replay.stars, null, 'no stars in Overtime');
+    assert.equal(a.par, null, 'no par in Overtime');
+  }
+  // OT1.4 is lost: its breaches take the last heart.
+  assert.deepEqual(ot.map((a) => a.survived), [true, true, true, false]);
+  const text = formatReplay(result);
+  assert.match(text, /^Replay of build \S+ report: end out_of_hearts, score 36, OT 3 \(replay agrees\)/);
+  assert.match(text, /OT1\.1 day \| no defenders\n {2}check: ok \(bolts 3, no stars in Overtime, br 0, sc 0/);
+  assert.match(text, /Shop OT1\.3: no purchases \(replayed\)/);
+  // OT1.4 plays shift 4 of the set as run shift 9 (raider ids S9-n) with +1 HP: a 3-HP Plated has 4.
+  assert.match(text, /OT1\.4 day \| no defenders[^]*b36 BREACH: raider S9-7 reached the door with 1 of 4 HP/);
+  assert.match(text, /OT1\.4: breach on b36: raider S9-7 reached the door with 1 of 4 HP/);
+});
+
+test('[replay] Overtime rows need the Overtime engine: the 3-beat re-arm and the lap HP decide the replay', () => {
+  const result = replayReport(parseReport(OT_REPORT));
+  // A tap 4 beats after the last one is refused in Overtime (re-arm 3 + reverse 2 = 5 beats).
+  const ot11 = result.attempts.find((a) => a.entry.label === 'OT1.1');
+  const t = ot11.entry.taps[0];
+  const early = OT_REPORT.replace(/(OT1\.1 [^\n]*\n[^\n]*\n {2}taps )b\d+/, `$1b${t} b${t + 4}`);
+  const run = cli([], early);
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, new RegExp(`MISMATCH: the replay's lever was not ready for taps on b${t + 4}`));
+  // A wrong survived count on the End line is flagged.
+  const wrongOt = cli([], OT_REPORT.replace(/\| OT 3 \|/, '| OT 4 |'));
+  assert.equal(wrongOt.status, 1);
+  assert.match(wrongOt.stdout, /MISMATCH: replay survived 3 Overtime shifts/);
+  // The command line replays the recorded report with exit 0.
+  assert.equal(cli([OT_FIXTURE]).status, 0);
+});
+
+test('[replay] an Overtime row past the wave set is refused with a clear error', () => {
+  const bad = OT_REPORT.replace('OT1.4 day', 'OT1.9 day');
+  assert.throws(() => replayReport(parseReport(bad)), /OT1\.9: no such Overtime shift \(the set has 5 shifts\)/);
+});

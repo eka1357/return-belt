@@ -14,6 +14,11 @@
 // set from the attempt's "day"/"night" tag (data/waves.json or
 // data/waves-b.json), a shop after every shift but the last, seed 101, then
 // the report's shop actions, riveter moves and retries in order.
+// Overtime (?overtime=1): a report with "OTk.n" rows, "Shop OTk.n" rows, a
+// shop after the last regular shift or "| OT n" on its End line is replayed
+// with Overtime on, so the engine plays each lap as the game did: raider HP
+// +lap under the lap's cap, the 3-beat re-arm, a shop after every shift and
+// no par or stars. The End line's count of Overtime shifts survived is checked.
 // Only reports with a "taps" line per attempt can be replayed (every build
 // with the Copy results button writes one).
 //
@@ -40,9 +45,11 @@ export class ReportError extends Error {}
 const SHIFT_RE = /^S(\d+)#(\d+) (\S+) \| (\d+)\/(\d+|-) bolts \| (\d)\* \| br (\d+) sc (\d+) \| (\d+)s$/;
 const HITS_RE = /^hit (\d+) \(2x:(\d+) 3x:(\d+)\) \| (\d+) ok (\d+) rej$/;
 const TAPS_RE = /^taps (-|b\d+(?: b\d+)*)$/;
-const SHOP_RE = /^Shop(\d+) \| w (\d+)(?:->(\d+))? \| (.+) \| riv (-|c\d+)$/;
+const SHOP_RE = /^Shop(\d+|( OT(\d+)\.(\d+))) \| w (\d+)(?:->(\d+))? \| (.+) \| riv (-|c\d+)$/;
+// Overtime shift rows have no par and no stars: "OT1.2 day | 4 bolts | br 0 sc 1 | 21s".
+const OT_RE = /^OT(\d+)\.(\d+)(?:#(\d+))? (\S+) \| (\d+) bolts \| br (\d+) sc (\d+) \| (\d+)s$/;
 
-/** Parse report text into { build, end, score, entries }. Throws ReportError. */
+/** Parse report text into { build, end, score, otSurvived, entries }. Throws ReportError. */
 export function parseReport(text) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
   const start = lines.indexOf('Return Belt report');
@@ -51,14 +58,29 @@ export function parseReport(text) {
   const meta = rest.shift() || '';
   const build = /build ([0-9a-f]{7})/.exec(meta)?.[1] ?? null;
   const endLine = rest.shift() || '';
-  const end = /^End: (\S+) \| score (\d+)/.exec(endLine);
+  const end = /^End: (\S+) \| score (\d+)(?: \| OT (\d+))?/.exec(endLine);
   if (!end) throw new ReportError(`Expected the "End: ..." line, found "${endLine}".`);
   const entries = [];
   for (let i = 0; i < rest.length; i++) {
     const line = rest[i];
     let m;
+    let row = null;
     if ((m = SHIFT_RE.exec(line))) {
-      const label = `S${m[1]}#${m[2]}`;
+      row = {
+        label: `S${m[1]}#${m[2]}`, overtime: false, shift: Number(m[1]), attempt: Number(m[2]), set: m[3],
+        banked: Number(m[4]), par: m[5] === '-' ? null : Number(m[5]), stars: Number(m[6]),
+        breaches: Number(m[7]), scraps: Number(m[8]), seconds: Number(m[9]),
+      };
+    } else if ((m = OT_RE.exec(line))) {
+      // shift (the run's shift number) is lap x shiftCount + waveShiftNumber, set once the waves are loaded.
+      row = {
+        label: `OT${m[1]}.${m[2]}${m[3] ? `#${m[3]}` : ''}`, overtime: true, lap: Number(m[1]), waveShiftNumber: Number(m[2]),
+        shift: null, attempt: m[3] ? Number(m[3]) : 1, set: m[4],
+        banked: Number(m[5]), par: null, stars: null, breaches: Number(m[6]), scraps: Number(m[7]), seconds: Number(m[8]),
+      };
+    }
+    if (row) {
+      const label = row.label;
       const taps = TAPS_RE.exec(rest[i + 2] || '');
       if (!taps) {
         throw new ReportError(
@@ -70,32 +92,34 @@ export function parseReport(text) {
       if (!hits) throw new ReportError(`${label}: expected "hit ..." on the next line, found "${rest[i + 1] ?? ''}".`);
       i += 2;
       entries.push({
-        kind: 'shift', label, shift: Number(m[1]), attempt: Number(m[2]), set: m[3],
-        banked: Number(m[4]), par: m[5] === '-' ? null : Number(m[5]), stars: Number(m[6]),
-        breaches: Number(m[7]), scraps: Number(m[8]), seconds: Number(m[9]),
+        kind: 'shift', ...row,
         hits: Number(hits[1]), doubleHits: Number(hits[2]), tripleHits: Number(hits[3]),
         acceptedTaps: Number(hits[4]), rejectedTaps: Number(hits[5]),
         taps: taps[1] === '-' ? [] : taps[1].split(' ').map((t) => Number(t.slice(1))),
       });
     } else if ((m = SHOP_RE.exec(line))) {
-      const actions = m[4] === 'none' ? [] : m[4].split(', ').map((token) => {
+      const ot = m[2] !== undefined;
+      const label = ot ? `Shop OT${m[3]}.${m[4]}` : `Shop${m[1]}`;
+      const actions = m[7] === 'none' ? [] : m[7].split(', ').map((token) => {
         let a;
         if ((a = /^\+riv@c(\d+)$/.exec(token))) return { type: 'buy', defender: 'secondRiveter', cell: Number(a[1]), token };
         if (token === '+net') return { type: 'buy', defender: 'chuteNet', token };
         if (token === '+plate') return { type: 'buy', defender: 'doorPlate', token };
         if ((a = /^mv@c(\d+)$/.exec(token))) return { type: 'move', defender: 'secondRiveter', cell: Number(a[1]), token };
-        throw new ReportError(`Shop${m[1]}: unknown shop action "${token}".`);
+        throw new ReportError(`${label}: unknown shop action "${token}".`);
       });
       entries.push({
-        kind: 'shop', label: `Shop${m[1]}`, afterShift: Number(m[1]), walletStart: Number(m[2]),
-        walletEnd: m[3] === undefined ? Number(m[2]) : Number(m[3]), actions,
-        riveterCell: m[5] === '-' ? null : Number(m[5].slice(1)),
+        kind: 'shop', label, overtime: ot,
+        // After an Overtime shift, afterShift is set once the waves are loaded.
+        afterShift: ot ? null : Number(m[1]), lap: ot ? Number(m[3]) : 0, waveShiftNumber: ot ? Number(m[4]) : null,
+        walletStart: Number(m[5]), walletEnd: m[6] === undefined ? Number(m[5]) : Number(m[6]), actions,
+        riveterCell: m[8] === '-' ? null : Number(m[8].slice(1)),
       });
     } else {
       throw new ReportError(`Cannot read report line "${line}".`);
     }
   }
-  return { build, end: end[1], score: Number(end[2]), entries };
+  return { build, end: end[1], score: Number(end[2]), otSurvived: end[3] === undefined ? null : Number(end[3]), entries };
 }
 
 // ---------------------------------------------------------------- replay
@@ -107,9 +131,18 @@ function loadWaves(set) {
 }
 
 /** The game's run config for a wave set (buildConfigForWaves in src/app/game/main.js). */
-function gameConfig(waves) {
+function gameConfig(waves, overtime) {
   const shiftCount = waves.shifts.length;
-  return { shiftCount, shopAfterShifts: Array.from({ length: shiftCount - 1 }, (_, i) => i + 1) };
+  return { shiftCount, shopAfterShifts: Array.from({ length: shiftCount - 1 }, (_, i) => i + 1), overtime };
+}
+
+/**
+ * Whether the report's run had Overtime on (?overtime=1): it has Overtime rows,
+ * an "OT n" count on its End line, or a shop after the last regular shift
+ * (only Overtime opens one there; checked once the waves are loaded).
+ */
+function playedWithOvertime(report, shiftCount) {
+  return report.otSurvived !== null || report.entries.some((e) => e.overtime || (e.kind === 'shop' && e.afterShift >= shiftCount));
 }
 
 const parCache = new Map();
@@ -240,7 +273,15 @@ export function replayReport(report) {
       if (!run) {
         set = entry.set;
         waves = loadWaves(set);
-        run = createRun(gameConfig(waves), waves, SEED);
+        const n = waves.shifts.length;
+        // The run's shift number of each Overtime row: lap x shiftCount + waveShiftNumber.
+        for (const e of report.entries) {
+          if (!e.overtime) continue;
+          if (e.waveShiftNumber < 1 || e.waveShiftNumber > n || e.lap < 1) throw new ReportError(`${e.label}: no such Overtime shift (the set has ${n} shifts).`);
+          if (e.kind === 'shift') e.shift = e.lap * n + e.waveShiftNumber;
+          else e.afterShift = e.lap * n + e.waveShiftNumber;
+        }
+        run = createRun(gameConfig(waves, playedWithOvertime(report, n)), waves, SEED);
       } else if (entry.set !== set) {
         throw new ReportError(`${entry.label}: wave set changes from ${set} to ${entry.set} within one run.`);
       }
@@ -250,8 +291,12 @@ export function replayReport(report) {
       const played = playAttempt(run, entry);
       lastPlayed = entry.shift;
       const summary = evaluateShift(run);
-      const wavePar = waves.shifts[entry.shift - 1].parBolts ?? null;
-      const stars = evaluateStars(summary, wavePar ?? undefined).stars;
+      if (Boolean(summary.overtime) !== entry.overtime) {
+        throw new ReportError(`${entry.label}: the replay's shift ${entry.shift} is ${summary.overtime ? '' : 'not '}an Overtime shift.`);
+      }
+      // Overtime shifts have no par and no stars.
+      const wavePar = entry.overtime ? null : (waves.shifts[entry.shift - 1].parBolts ?? null);
+      const stars = entry.overtime ? null : evaluateStars(summary, wavePar ?? undefined).stars;
       const replay = {
         banked: summary.banks + (summary.chuteNetBanks || 0), par: wavePar, stars,
         breaches: summary.breaches, scraps: summary.scraps, hits: summary.hits,
@@ -259,20 +304,25 @@ export function replayReport(report) {
         acceptedTaps: summary.acceptedTaps, taps: [...summary.acceptedTapBeats],
       };
       const checks = [];
-      for (const key of ['banked', 'par', 'stars', 'breaches', 'scraps', 'hits', 'doubleHits', 'tripleHits', 'acceptedTaps']) {
+      const keys = entry.overtime
+        ? ['banked', 'breaches', 'scraps', 'hits', 'doubleHits', 'tripleHits', 'acceptedTaps']
+        : ['banked', 'par', 'stars', 'breaches', 'scraps', 'hits', 'doubleHits', 'tripleHits', 'acceptedTaps'];
+      for (const key of keys) {
         checks.push({ key, reported: entry[key], replayed: replay[key], ok: entry[key] === replay[key] });
       }
       const tapsOk = replay.taps.join(' ') === entry.taps.join(' ');
       checks.push({ key: 'taps', reported: entry.taps.join(' ') || '-', replayed: replay.taps.join(' ') || '-', ok: tapsOk });
-      const par = parSchedule(set, waves, entry.shift);
+      // No par in Overtime, so no par schedule to compare taps with.
+      const par = entry.overtime ? null : parSchedule(set, waves, entry.shift);
       attempts.push({
         entry, set, loadout, replay, checks, ok: checks.every((c) => c.ok),
         events: played.events, replayRejected: played.replayRejected,
-        par, alignment: alignTaps(par, entry.taps), chuteNetBanks: summary.chuteNetBanks || 0,
+        par, alignment: par ? alignTaps(par, entry.taps) : [], chuteNetBanks: summary.chuteNetBanks || 0,
+        survived: run.phase !== 'over' || run.hearts > 0,
       });
     } else {
       if (!run || run.phase !== 'shop' || run.shiftNumber !== entry.afterShift) {
-        throw new ReportError(`${entry.label}: the replay is not in the shop after shift ${entry.afterShift}.`);
+        throw new ReportError(`${entry.label}: the replay is not in the shop after shift ${entry.afterShift ?? entry.label.slice(5)}.`);
       }
       const notes = [];
       if (run.wallet !== entry.walletStart) notes.push(`wallet on entry: reported ${entry.walletStart}, replay ${run.wallet}`);
@@ -290,7 +340,15 @@ export function replayReport(report) {
     }
   }
   const scoreOk = !run || run.score === report.score || report.end === 'mid-run';
-  return { build: report.build, end: report.end, score: report.score, replayScore: run?.score ?? 0, scoreOk, attempts, shops };
+  // The End line's "OT n": Overtime shifts the run survived (the last attempt of each, as the game counts them).
+  const lastOt = new Map();
+  for (const a of attempts) if (a.entry.overtime) lastOt.set(a.entry.shift, a);
+  const replayOtSurvived = [...lastOt.values()].filter((a) => a.survived).length;
+  const otOk = report.otSurvived === null || report.otSurvived === replayOtSurvived;
+  return {
+    build: report.build, end: report.end, score: report.score, replayScore: run?.score ?? 0, scoreOk,
+    otSurvived: report.otSurvived, replayOtSurvived, otOk, attempts, shops,
+  };
 }
 
 // ---------------------------------------------------------------- explaining
@@ -332,13 +390,18 @@ export function costliestMistake(a) {
     const row = a.alignment.find((r) => r.diff !== 0);
     return `banked ${a.replay.banked} of par ${a.replay.par}${row ? `; first difference from par: ${alignmentText(row)}` : ''}`;
   }
-  return 'none: no breach, no scrap, par met';
+  return a.entry.overtime ? 'none: no breach, no scrap' : 'none: no breach, no scrap, par met';
 }
 
 export function formatReplay(result) {
   const out = [];
-  out.push(`Replay of build ${result.build ?? '?'} report: end ${result.end}, score ${result.score}` +
-    (result.scoreOk ? ' (replay agrees)' : ` - MISMATCH: replay score ${result.replayScore}`));
+  const ot = result.otSurvived === null ? '' : `, OT ${result.otSurvived}`;
+  const bad = [
+    result.scoreOk ? null : `replay score ${result.replayScore}`,
+    result.otOk ? null : `replay survived ${result.replayOtSurvived} Overtime shift${result.replayOtSurvived === 1 ? '' : 's'}`,
+  ].filter(Boolean);
+  out.push(`Replay of build ${result.build ?? '?'} report: end ${result.end}, score ${result.score}${ot}` +
+    (bad.length === 0 ? ' (replay agrees)' : ` - MISMATCH: ${bad.join('; ')}`));
   const shops = [...result.shops];
   for (const a of result.attempts) {
     const e = a.entry;
@@ -351,21 +414,27 @@ export function formatReplay(result) {
     const gear = [lo.riveterCell !== null ? `riveter c${lo.riveterCell}` : null, lo.chuteNet ? 'net' : null, lo.doorPlates ? `${lo.doorPlates} plate${lo.doorPlates > 1 ? 's' : ''}` : null].filter(Boolean);
     out.push('', `${e.label} ${e.set}${e.attempt > 1 ? ' (retry)' : ''} | ${gear.length ? gear.join(', ') : 'no defenders'}`);
     const bad = a.checks.filter((c) => !c.ok);
+    const boltsText = e.overtime ? `bolts ${a.replay.banked}, no stars in Overtime` : `bolts ${a.replay.banked}/${a.replay.par ?? '-'}, ${a.replay.stars}*`;
     out.push(bad.length === 0
-      ? `  check: ok (bolts ${a.replay.banked}/${a.replay.par ?? '-'}, ${a.replay.stars}*, br ${a.replay.breaches}, sc ${a.replay.scraps}, hits ${a.replay.hits}, ${a.replay.acceptedTaps} taps)`
+      ? `  check: ok (${boltsText}, br ${a.replay.breaches}, sc ${a.replay.scraps}, hits ${a.replay.hits}, ${a.replay.acceptedTaps} taps)`
       : `  check: MISMATCH ${bad.map((c) => `${c.key} reported ${c.reported}, replay ${c.replayed}`).join('; ')}`);
     if (a.replayRejected.length) out.push(`  MISMATCH: the replay's lever was not ready for taps on ${a.replayRejected.map((b) => `b${b}`).join(' ')}`);
     for (const ev of a.events) {
       if (ev.kind === 'tap') {
         const row = a.alignment.find((r) => r.you === ev.beat);
         const hits = [...ev.pulse.hits.entries()].map(([id, n]) => (n > 1 ? `${id} x${n}` : id));
-        out.push(`  b${ev.beat} tap: ${row ? alignmentText(row) : 'not in par'}; this reverse hit ${hits.length ? hits.join(', ') : 'nothing'}`);
+        const vsPar = e.overtime ? 'Overtime' : row ? alignmentText(row) : 'not in par';
+        out.push(`  b${ev.beat} tap: ${vsPar}; this reverse hit ${hits.length ? hits.join(', ') : 'nothing'}`);
       } else if (ev.kind === 'scrap') {
         out.push(`  b${ev.beat} SCRAP: bolt ${ev.boltId} fell into the chute${ev.caughtByNet ? ' (caught by the chute net, banked at shift end)' : ''}; it was ${startPlace(ev)} when the reverse started on b${ev.tapBeat}`);
       } else {
         const hp = ev.boarded ? `${ev.hp} of ${ev.maxHp} HP` : `${ev.hp} HP, never boarded`;
         out.push(`  b${ev.beat} BREACH: raider ${ev.raiderId} reached the door with ${hp}${ev.atCap ? ' (beat cap)' : ''}`);
       }
+    }
+    if (e.overtime) {
+      out.push(`  taps: ${e.taps.map((b) => `b${b}`).join(' ') || 'no taps'} (no par in Overtime)`);
+      continue;
     }
     const paired = a.alignment.filter((r) => r.diff !== null);
     const missed = a.alignment.filter((r) => r.you === null).map((r) => `b${r.par}`);
@@ -387,7 +456,7 @@ export function formatReplay(result) {
 }
 
 export function hasMismatch(result) {
-  return !result.scoreOk || result.attempts.some((a) => !a.ok || a.replayRejected.length) || result.shops.some((s) => !s.ok);
+  return !result.scoreOk || !result.otOk || result.attempts.some((a) => !a.ok || a.replayRejected.length) || result.shops.some((s) => !s.ok);
 }
 
 async function main() {

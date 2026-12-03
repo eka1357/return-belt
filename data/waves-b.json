@@ -71,7 +71,7 @@
     {
       "id": "shift-5b",
       "note": "Variant B of shift 5, same par (8 bolts, 8 taps). Five mixed raiders including the Brute (beat 27); a second riveter on cell 4 or 5 saves a tap, as in shift 5.",
-      "tip": "A 4-HP Brute is coming. Use everything you built.",
+      "tip": "A Brute is coming. Use everything you built.",
       "parBolts": 8,
       "entries": [
         { "beat": 1, "type": "raider", "hp": 2 },
