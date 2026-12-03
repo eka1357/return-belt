@@ -6,6 +6,7 @@ import {
   createRun,
   evaluateShift,
   evaluateStars,
+  getShiftInfo,
   getShiftPreview,
   moveDefender,
   retryShift,
@@ -62,7 +63,9 @@ const titleDayShifts = document.getElementById('titleDayShifts');
 const titleNightShifts = document.getElementById('titleNightShifts');
 
 // Gameplay HUD & controls
+const gameTopBar = document.getElementById('gameTopBar');
 const gameHeartsPill = document.getElementById('gameHeartsPill');
+const gameShiftPill = document.getElementById('gameShiftPill');
 const shiftPillLabel = document.getElementById('shiftPillLabel');
 const shiftProgressTrack = document.getElementById('shiftProgressTrack');
 const shiftProgressFill = document.getElementById('shiftProgressFill');
@@ -71,6 +74,7 @@ const gameWalletPill = document.getElementById('gameWalletPill');
 const gameWalletIcon = document.getElementById('gameWalletIcon');
 const gameWalletNum = document.getElementById('gameWalletNum');
 const gameStageSvg = document.getElementById('gameStageSvg');
+const gameLeverStrip = document.getElementById('gameLeverStrip');
 const leverStateBadge = document.getElementById('leverStateBadge');
 const nextBeatFill = document.getElementById('nextBeatFill');
 const leverSegments = document.getElementById('leverSegments');
@@ -81,6 +85,7 @@ const leverSubText = document.getElementById('leverSubText');
 
 // Shift End refs
 const shiftEndBanner = document.getElementById('shiftEndBanner');
+const shiftEndStarsSection = document.getElementById('shiftEndStarsSection');
 const shiftEndStars = document.getElementById('shiftEndStars');
 const shiftEndStarsSummary = document.getElementById('shiftEndStarsSummary');
 const shiftEndNewBest = document.getElementById('shiftEndNewBest');
@@ -92,7 +97,9 @@ const shiftEndParNote = document.getElementById('shiftEndParNote');
 const shiftEndNotchBar = document.getElementById('shiftEndNotchBar');
 const shiftEndHeartsText = document.getElementById('shiftEndHeartsText');
 const shiftEndHeartsIcons = document.getElementById('shiftEndHeartsIcons');
+const shiftEndPrimaryRow = document.getElementById('shiftEndPrimaryRow');
 const shiftEndContinueBtn = document.getElementById('shiftEndContinueBtn');
+const shiftEndEndRunBtn = document.getElementById('shiftEndEndRunBtn');
 const shiftEndRetryBtn = document.getElementById('shiftEndRetryBtn');
 
 // Shop refs
@@ -119,10 +126,12 @@ const runEndBestBoltIcon = document.getElementById('runEndBestBoltIcon');
 const runEndBestScore = document.getElementById('runEndBestScore');
 const runEndNewBest = document.getElementById('runEndNewBest');
 const runEndStarsLine = document.getElementById('runEndStarsLine');
+const runEndHistoryKicker = document.getElementById('runEndHistoryKicker');
 const runEndShiftStrip = document.getElementById('runEndShiftStrip');
 const runEndHeartsText = document.getElementById('runEndHeartsText');
 const runEndHeartsIcons = document.getElementById('runEndHeartsIcons');
 const runEndRetryBtn = document.getElementById('runEndRetryBtn');
+const runEndSecondaryRow = document.getElementById('runEndSecondaryRow');
 const runEndNewRunBtn = document.getElementById('runEndNewRunBtn');
 const runEndCopyBtn = document.getElementById('runEndCopyBtn');
 
@@ -179,6 +188,7 @@ const uiState = {
   pulseHitsByRaider: new Map(),
   pendingPlay: false,
   startingRun: false,
+  startingShift: false,
   rafId: null,
 };
 
@@ -275,11 +285,14 @@ function readUrlOptions() {
     hasCustomWavesUrl = true;
   }
   const beatParam = Number(params.get('beatMs'));
+  const otBeatParam = Number(params.get('overtimeBeatMs'));
   const paceParam = params.get('pace');
   return {
     wavesUrl,
     hasCustomWavesUrl,
+    overtimeEnabled: params.get('overtime') === '1',
     beatMsOverride: Number.isFinite(beatParam) && beatParam >= 150 ? beatParam : null,
+    overtimeBeatMsOverride: Number.isFinite(otBeatParam) && otBeatParam >= 150 ? otBeatParam : null,
     fastPace: paceParam === 'fast',
     seed: Number(params.get('seed')) || 101,
   };
@@ -318,13 +331,57 @@ function buildConfigForWaves(waves, urlOpts) {
   for (let i = 1; i < shiftCount; i++) {
     shopAfterShifts.push(i);
   }
-  const overrides = { shiftCount, shopAfterShifts };
+  const overrides = {
+    shiftCount,
+    shopAfterShifts,
+    overtime: Boolean(urlOpts.overtimeEnabled),
+  };
   if (urlOpts.beatMsOverride) {
     overrides.beatMs = Math.round(urlOpts.beatMsOverride);
   } else if (urlOpts.fastPace) {
     overrides.beatMs = 900;
   }
+  if (urlOpts.overtimeBeatMsOverride) {
+    overrides.overtimeBeatMs = Math.round(urlOpts.overtimeBeatMsOverride);
+  }
   return overrides;
+}
+
+function renderLeverSegments(reverseBeats, rearmBeats, isOvertime) {
+  const total = reverseBeats + rearmBeats;
+  leverSegments.style.setProperty('--cycle-cols', String(total));
+  leverSegments.classList.toggle('is-dense', total >= 5);
+  if (gameLeverStrip) gameLeverStrip.classList.toggle('is-overtime', Boolean(isOvertime));
+  if (reverseLeverBtn) reverseLeverBtn.classList.toggle('is-overtime', Boolean(isOvertime));
+
+  const rearmLabel = total >= 5 ? 'REARM' : 'REARM ▶';
+  let html = '';
+  for (let i = 1; i <= reverseBeats; i++) {
+    html += `<div class="cycle-seg is-rev-seg" data-seg="rev${i}" data-seg-kind="rev" data-seg-index="${i - 1}">◀ BACK</div>`;
+  }
+  for (let i = 1; i <= rearmBeats; i++) {
+    html += `<div class="cycle-seg is-rearm-seg" data-seg="rearm${i}" data-seg-kind="rearm" data-seg-index="${i - 1}">${rearmLabel}</div>`;
+  }
+  leverSegments.innerHTML = html;
+}
+
+async function enterCurrentShift() {
+  if (!uiState.run || uiState.startingShift) return;
+  uiState.startingShift = true;
+  try {
+    const shiftInfo = getShiftInfo(uiState.run);
+    if (shiftInfo.overtime) {
+      const musicInfo = await gameAudio.ensureOvertimeMusicStarted(uiState.run.shiftNumber);
+      beginShiftPresentation({
+        anchorSec: musicInfo.anchorSec,
+        alignFirstBeatToAnchor: musicInfo.freshStart,
+      });
+    } else {
+      beginShiftPresentation();
+    }
+  } finally {
+    uiState.startingShift = false;
+  }
 }
 
 function startNewRun({ anchorSec = null, freshStart = false } = {}) {
@@ -348,13 +405,27 @@ function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = fal
   clearScheduledUi();
   const run = uiState.run;
   const s = run.shift;
+  const shiftInfo = getShiftInfo(run);
+
+  uiState.beatMs = shiftInfo.beatMs;
+  phoneShell.setAttribute('data-overtime', shiftInfo.overtime ? 'true' : 'false');
+
+  // Preload Overtime 133⅓ BPM stems in the background during Shift 5 so Overtime starts instantly.
+  if (run.config.overtime && !shiftInfo.overtime && shiftInfo.shiftNumber === run.config.shiftCount) {
+    gameAudio.preloadOvertimeStems().catch(() => {});
+  }
+
+  renderLeverSegments(run.config.reverseBeats, shiftInfo.rearmBeats, shiftInfo.overtime);
 
   playtestLog.startShiftAttempt({
     setKey: uiState.currentWaveSetKey,
     shiftNumber: run.shiftNumber,
+    overtime: shiftInfo.overtime,
+    lap: shiftInfo.lap,
+    waveShiftNumber: shiftInfo.waveShiftNumber,
   });
 
-  // Unmute bass from shift 3 and lead from shift 5, staying in phase with groove.
+  // Unmute bass from shift 3 and lead from shift 5, staying in phase with groove (or keep all 3 active in Overtime).
   gameAudio.setShiftMusicLayer(run.shiftNumber);
 
   stageRenderer.configureDefenders({
@@ -374,8 +445,7 @@ function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = fal
   uiState.crackedHeartIndex = -1;
   uiState.pulseHitsByRaider = new Map();
 
-  // Lock the 1,200 ms belt beat strictly onto AudioContext.currentTime so the belt never drifts
-  // off the 100 BPM music loop (one belt beat every two music beats, starting on beat 0).
+  // Lock the belt beat strictly onto AudioContext.currentTime (1,200 ms regular / 900 ms Overtime).
   const beatSec = uiState.beatMs / 1000;
   const nowSec = gameAudio.getClockSec();
   const resolvedAnchor = anchorSec !== null ? anchorSec : (gameAudio.getMusicAnchorSec() ?? nowSec);
@@ -399,14 +469,20 @@ function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = fal
 function updateGameplayHud({ crackHeartIndex = -1, popWallet = false } = {}) {
   const run = uiState.run;
   const s = run.shift;
-  const shiftWave = run.waves.shifts[run.shiftNumber - 1];
+  const shiftInfo = getShiftInfo(run);
+  const shiftWave = run.waves.shifts[shiftInfo.waveShiftNumber - 1];
+
+  if (gameTopBar) gameTopBar.classList.toggle('is-overtime', shiftInfo.overtime);
+  if (gameShiftPill) gameShiftPill.classList.toggle('is-overtime', shiftInfo.overtime);
 
   renderHearts(gameHeartsPill, run.hearts, run.heartCapacity, {
-    size: 24,
+    size: shiftInfo.overtime ? 21 : 24,
     crackedIndex: crackHeartIndex,
   });
 
-  shiftPillLabel.textContent = `SHIFT ${run.shiftNumber} / ${run.config.shiftCount}`;
+  shiftPillLabel.textContent = shiftInfo.overtime
+    ? `OVERTIME · LAP ${shiftInfo.lap}`
+    : `SHIFT ${run.shiftNumber} / ${run.config.shiftCount}`;
 
   // Shift progress bar: stays full after all entries drop; show urgent "N LEFT" only when <= 5 beats left; hide when finished.
   const allDropped = s.scheduledLoads.every((l) => l.loaded || l.expiredAtCap);
@@ -463,50 +539,46 @@ function updateLeverUi(nowSec) {
   const run = uiState.run;
   if (!run) return;
   const s = run.shift;
+  const shiftInfo = getShiftInfo(run);
+  const reverseBeats = run.config.reverseBeats;
+  const rearmBeats = shiftInfo.rearmBeats;
 
   // Read currently animating beat from last beatLog entry so strip matches the belt (never a beat ahead!)
   const lastLog = s.beatLog.length > 0 ? s.beatLog[s.beatLog.length - 1] : null;
-  const animIsRev1 = Boolean(lastLog && lastLog.direction < 0 && lastLog.phaseBefore === 'ready');
-  const animIsRev2 = Boolean(lastLog && lastLog.direction < 0 && lastLog.phaseBefore === 'reversing');
-  const animIsRearm1 = Boolean(
-    lastLog && lastLog.direction > 0 && lastLog.phaseBefore === 'rearming' && lastLog.phaseAfter === 'rearming'
-  );
-  const animIsRearm2 = Boolean(
-    lastLog && lastLog.direction > 0 && lastLog.phaseBefore === 'rearming' && lastLog.phaseAfter === 'ready'
-  );
+  const animIsReversing = Boolean(lastLog && lastLog.direction < 0);
+  const animIsRearming = Boolean(lastLog && lastLog.direction > 0 && lastLog.phaseBefore === 'rearming');
 
-  const segs = {
-    rev1: leverSegments.querySelector('[data-seg="rev1"]'),
-    rev2: leverSegments.querySelector('[data-seg="rev2"]'),
-    rearm1: leverSegments.querySelector('[data-seg="rearm1"]'),
-    rearm2: leverSegments.querySelector('[data-seg="rearm2"]'),
-  };
-  for (const el of Object.values(segs)) {
+  const revEls = Array.from(leverSegments.querySelectorAll('[data-seg-kind="rev"]'));
+  const rearmEls = Array.from(leverSegments.querySelectorAll('[data-seg-kind="rearm"]'));
+  for (const el of [...revEls, ...rearmEls]) {
     el.classList.remove('active-rev', 'primed-rev', 'active-rearm', 'done');
   }
 
   const tapAcceptedNow = s.phase === 'ready' && !s.finished && run.phase === 'shift';
   const lockedFlash = nowSec < uiState.lockedFlashUntilSec;
 
-  if (animIsRev1) {
-    segs.rev1.classList.add('active-rev');
-  } else if (animIsRev2) {
-    segs.rev1.classList.add('done');
-    segs.rev2.classList.add('active-rev');
-  } else if (animIsRearm1) {
-    segs.rev1.classList.add('done');
-    segs.rev2.classList.add('done');
-    segs.rearm1.classList.add('active-rearm');
-  } else if (animIsRearm2) {
-    segs.rev1.classList.add('done');
-    segs.rev2.classList.add('done');
-    segs.rearm1.classList.add('done');
-    segs.rearm2.classList.add('active-rearm');
+  if (animIsReversing) {
+    const remaining = lastLog.phaseAfter === 'reversing' ? lastLog.phaseBeatsLeftAfter : 0;
+    const activeIdx = lastLog.acceptedTap
+      ? 0
+      : Math.min(reverseBeats - 1, Math.max(0, reverseBeats - 1 - remaining));
+    for (let i = 0; i < revEls.length; i++) {
+      if (i < activeIdx) revEls[i].classList.add('done');
+      else if (i === activeIdx) revEls[i].classList.add('active-rev');
+    }
+  } else if (animIsRearming) {
+    for (const el of revEls) el.classList.add('done');
+    const remaining = lastLog.phaseAfter === 'rearming' ? lastLog.phaseBeatsLeftAfter : 0;
+    const activeIdx = Math.min(rearmBeats - 1, Math.max(0, rearmBeats - 1 - remaining));
+    for (let i = 0; i < rearmEls.length; i++) {
+      if (i < activeIdx) rearmEls[i].classList.add('done');
+      else if (i === activeIdx) rearmEls[i].classList.add('active-rearm');
+    }
   } else if (tapAcceptedNow && uiState.armedTap) {
-    segs.rev1.classList.add('primed-rev');
+    if (revEls[0]) revEls[0].classList.add('primed-rev');
   }
 
-  nextBeatFill.classList.toggle('is-amber', (tapAcceptedNow && uiState.armedTap) || animIsRev1 || animIsRev2);
+  nextBeatFill.classList.toggle('is-amber', (tapAcceptedNow && uiState.armedTap) || animIsReversing);
 
   // State badge + Reverse button face
   reverseLeverBtn.classList.remove(
@@ -555,7 +627,7 @@ function updateLeverUi(nowSec) {
       }
       leverChevrons.textContent = '◀◀';
       leverMainText.textContent = 'REVERSE';
-      leverSubText.textContent = '2 BACK · 2 REARM';
+      leverSubText.textContent = `${reverseBeats} BACK · ${rearmBeats} REARM`;
     }
   } else if (lastLog && lastLog.direction < 0) {
     leverStateBadge.className = 'state-badge state-reversing';
@@ -674,12 +746,12 @@ function advanceBeat(nowMs, beatAudioSec) {
 
   if (s.finished || run.phase !== 'shift') {
     const summary = evaluateShift(run);
-    const shiftWave = run.waves.shifts[summary.shiftNumber - 1];
-    const starRes = evaluateStars(summary, shiftWave?.parBolts);
+    const shiftInfo = getShiftInfo(run, summary.shiftNumber);
+    const starRes = evaluateStars(summary, shiftInfo.parBolts);
     playtestLog.finishShiftAttempt({
       summary,
-      parBolts: shiftWave?.parBolts ?? null,
-      stars: starRes.stars,
+      parBolts: shiftInfo.parBolts,
+      stars: shiftInfo.overtime ? 0 : starRes.stars,
       score: run.score,
     });
     renderTitleCopyLastRun();
@@ -726,14 +798,49 @@ function showShiftEndModal() {
   clearScheduledUi();
   const run = uiState.run;
   const summary = evaluateShift(run);
-  const shiftWave = run.waves.shifts[summary.shiftNumber - 1];
-  const starRes = evaluateStars(summary, shiftWave.parBolts);
+  const shiftInfo = getShiftInfo(run, summary.shiftNumber);
+  const shiftWave = run.waves.shifts[shiftInfo.waveShiftNumber - 1];
+  const starRes = evaluateStars(summary, shiftInfo.parBolts);
   const totalShiftBolts = shiftWave.entries.filter((e) => e.type === 'bolt').length;
 
   gameAudio.playShiftEnd();
 
+  if (shiftInfo.overtime) {
+    shiftEndBanner.textContent = `OVERTIME ${shiftInfo.lap}.${shiftInfo.waveShiftNumber} CLEAR`;
+    shiftEndBanner.classList.remove('banner-ember');
+    shiftEndBanner.classList.add('banner-overtime');
+
+    if (shiftEndStarsSection) shiftEndStarsSection.classList.add('hidden');
+    shiftEndNewBest.classList.add('hidden');
+    shiftEndNewBest.classList.remove('is-pop');
+    uiState.starRevealQueue = [];
+
+    shiftEndParPill.classList.add('hidden');
+    shiftEndBanked.textContent = String(starRes.banked);
+    shiftEndTotal.textContent = `/ ${totalShiftBolts}`;
+    shiftEndParNote.textContent =
+      summary.chuteNetBanks > 0 ? `+1 Net · SCORE ${run.score}` : `RUN SCORE ${run.score}`;
+    shiftEndParNote.classList.add('met');
+    shiftEndNotchBar.classList.add('hidden');
+    shiftEndNotchBar.innerHTML = '';
+
+    shiftEndHeartsText.textContent = `${summary.heartsAfter} / ${run.heartCapacity}`;
+    renderHearts(shiftEndHeartsIcons, summary.heartsAfter, run.heartCapacity, { size: 30 });
+
+    if (shiftEndPrimaryRow) shiftEndPrimaryRow.classList.remove('is-split');
+    if (shiftEndEndRunBtn) shiftEndEndRunBtn.classList.add('hidden');
+    shiftEndContinueBtn.classList.remove('is-overtime-cta');
+    shiftEndContinueBtn.textContent = 'CONTINUE ▶';
+    shiftEndRetryBtn.classList.add('hidden');
+
+    setScreen('shift-end');
+    return;
+  }
+
   shiftEndBanner.textContent = `SHIFT ${summary.shiftNumber} COMPLETE`;
-  shiftEndBanner.classList.remove('banner-ember');
+  shiftEndBanner.classList.remove('banner-ember', 'banner-overtime');
+  if (shiftEndStarsSection) shiftEndStarsSection.classList.remove('hidden');
+  shiftEndNotchBar.classList.remove('hidden');
 
   const reqs = [
     {
@@ -840,7 +947,20 @@ function showShiftEndModal() {
   shiftEndHeartsText.textContent = `${summary.heartsAfter} / ${run.heartCapacity}`;
   renderHearts(shiftEndHeartsIcons, summary.heartsAfter, run.heartCapacity, { size: 30 });
 
-  shiftEndContinueBtn.textContent = run.phase === 'shop' ? 'CONTINUE ▶' : 'FINISH RUN ▶';
+  const offerOvertime =
+    run.config.overtime &&
+    shiftInfo.shiftNumber === run.config.shiftCount &&
+    run.phase === 'shop';
+  if (shiftEndPrimaryRow) shiftEndPrimaryRow.classList.toggle('is-split', offerOvertime);
+  if (shiftEndEndRunBtn) shiftEndEndRunBtn.classList.toggle('hidden', !offerOvertime);
+  shiftEndContinueBtn.classList.toggle('is-overtime-cta', offerOvertime);
+  shiftEndContinueBtn.textContent = offerOvertime
+    ? 'OVERTIME ▶'
+    : run.phase === 'shop'
+      ? 'CONTINUE ▶'
+      : 'FINISH RUN ▶';
+  shiftEndRetryBtn.classList.remove('hidden');
+  shiftEndRetryBtn.textContent = '↻ RETRY SHIFT';
 
   setScreen('shift-end');
 }
@@ -848,6 +968,7 @@ function showShiftEndModal() {
 // ==================== SHOP SCREEN (matches 02-shop.png) ====================
 function showShopScreen() {
   const run = uiState.run;
+  const shiftInfo = getShiftInfo(run);
   const canPlaceRiveter =
     run.defenders.secondRiveterCell === null && run.wallet >= run.config.costs.secondRiveter;
   uiState.placingRiveter = canPlaceRiveter;
@@ -856,6 +977,9 @@ function showShopScreen() {
     afterShift: run.shiftNumber,
     wallet: run.wallet,
     riveterCell: run.defenders.secondRiveterCell,
+    afterOvertime: shiftInfo.overtime,
+    lap: shiftInfo.lap,
+    waveShiftNumber: shiftInfo.waveShiftNumber,
   });
   setScreen('shop');
   renderShop();
@@ -873,10 +997,22 @@ function renderShop() {
     uiState.movingRiveter = false;
   }
 
+  const currInfo = getShiftInfo(run);
+  const nextShiftNumber = run.shiftNumber + 1;
+  const canReachNext = cfg.overtime || nextShiftNumber <= cfg.shiftCount;
+  const nextInfo = canReachNext ? getShiftInfo(run, nextShiftNumber) : null;
+
   renderHearts(shopHeartsPill, run.hearts, run.heartCapacity, { size: 22 });
-  shopAfterLabel.textContent = `AFTER SHIFT ${run.shiftNumber}`;
+  shopAfterLabel.textContent = currInfo.overtime
+    ? `AFTER OT${currInfo.lap}.${currInfo.waveShiftNumber}`
+    : `AFTER SHIFT ${run.shiftNumber}`;
   shopWalletNum.textContent = String(run.wallet);
-  shopStartShiftBtn.textContent = `START SHIFT ${run.shiftNumber + 1} ▶`;
+  shopStartShiftBtn.classList.toggle('is-overtime-cta', Boolean(nextInfo?.overtime));
+  shopStartShiftBtn.textContent = nextInfo?.overtime
+    ? nextInfo.overtimeShiftNumber === 1
+      ? 'START OVERTIME ▶'
+      : `START OT${nextInfo.lap}.${nextInfo.waveShiftNumber} ▶`
+    : `START SHIFT ${nextShiftNumber} ▶`;
 
   renderShopBeltPreview();
   renderNextShiftPreview();
@@ -887,13 +1023,16 @@ function renderNextShiftPreview() {
   if (!shopNextPreview) return;
   const run = uiState.run;
   const nextShiftNumber = run.shiftNumber + 1;
-  if (nextShiftNumber > run.waves.shifts.length) {
+  if (!run.config.overtime && nextShiftNumber > run.waves.shifts.length) {
     shopNextPreview.classList.add('hidden');
     return;
   }
+  const nextInfo = getShiftInfo(run, nextShiftNumber);
   const preview = getShiftPreview(run, nextShiftNumber);
   shopNextPreview.classList.remove('hidden');
-  shopNextLabel.textContent = `NEXT: SHIFT ${preview.shiftNumber}`;
+  shopNextLabel.textContent = nextInfo.overtime
+    ? `NEXT: OT${nextInfo.lap}.${nextInfo.waveShiftNumber}`
+    : `NEXT: SHIFT ${preview.shiftNumber}`;
   const denseRaiders = preview.raiders.length >= 6;
   shopNextRaiders.classList.toggle('is-dense', denseRaiders);
   shopNextRaiders.innerHTML = preview.raiders
@@ -1405,19 +1544,36 @@ function renderShopCards() {
 }
 
 // ==================== RUN END SCREEN ====================
-function showRunEndScreen() {
+function showRunEndScreen({ endedEarly = false } = {}) {
   const run = uiState.run;
-  const survived = run.result === 'survived';
+  const currInfo = getShiftInfo(run);
+  const otHistory = run.history.filter((h) => h.overtime);
+  const playedOvertime = !endedEarly && (otHistory.length > 0 || currInfo.overtime);
+  const otSurvived = otHistory.filter((h) => h.endReason !== 'out_of_hearts').length;
+  const survived = endedEarly || run.result === 'survived';
+  const finishReason = endedEarly ? 'survived' : run.result;
+
   gameAudio.playRunEnd(survived);
 
-  runEndBanner.textContent = survived ? 'RUN COMPLETE' : 'OUT OF HEARTS';
-  runEndBanner.classList.toggle('banner-ember', !survived);
-  runEndHeadline.textContent = survived ? 'WORKSHOP SAVED' : 'WORKSHOP BREACHED';
+  if (playedOvertime) {
+    runEndBanner.textContent = 'OVERTIME OVER';
+    runEndBanner.classList.add('banner-ember');
+    runEndHeadline.textContent = 'WORKSHOP BREACHED';
+  } else {
+    runEndBanner.textContent = survived ? 'RUN COMPLETE' : 'OUT OF HEARTS';
+    runEndBanner.classList.toggle('banner-ember', !survived);
+    runEndHeadline.textContent = survived ? 'WORKSHOP SAVED' : 'WORKSHOP BREACHED';
+  }
 
   const scoreRecord = recordStore.recordRunScore(run.score);
   renderTitleRecord();
 
-  playtestLog.finishRun({ reason: run.result, score: run.score });
+  playtestLog.finishRun({
+    reason: finishReason,
+    score: run.score,
+    overtimeSurvived: otSurvived,
+    playedOvertime,
+  });
   renderTitleCopyLastRun();
   if (runEndCopyBtn) {
     runEndCopyBtn.textContent = 'Copy results';
@@ -1430,40 +1586,68 @@ function showRunEndScreen() {
   runEndBestScore.classList.toggle('is-new-best', beatBestScore);
   runEndNewBest.classList.toggle('hidden', !beatBestScore);
 
-  let totalStars = 0;
-  let maxStars = 0;
-  let stripHtml = '';
-  for (let i = 0; i < run.config.shiftCount; i++) {
-    const num = i + 1;
-    const h = run.history.find((entry) => entry.shiftNumber === num);
-    const wave = run.waves.shifts[i];
-    const possible = wave.parBolts !== undefined && wave.parBolts !== null ? 3 : 1;
-    maxStars += possible;
-
-    if (h) {
-      const sr = evaluateStars(h, wave.parBolts);
-      totalStars += sr.stars;
-      const earnedHtml = sr.stars > 0 ? `<span class="star-on">${'★'.repeat(sr.stars)}</span>` : '';
-      const emptyHtml = sr.stars < 3 ? `<span class="star-off">${'☆'.repeat(3 - sr.stars)}</span>` : '';
-      stripHtml += `<div class="run-shift-pill${h.breaches > 0 ? ' breached' : ''}">
-        <span class="run-shift-num">S${num}</span>
-        <span class="run-shift-stars">${earnedHtml}${emptyHtml}</span>
-      </div>`;
-    } else {
-      stripHtml += `<div class="run-shift-pill">
-        <span class="run-shift-num">S${num}</span>
-        <span class="run-shift-stars">---</span>
-      </div>`;
+  if (playedOvertime) {
+    runEndStarsLine.textContent = `${otSurvived} OVERTIME SHIFT${otSurvived === 1 ? '' : 'S'} SURVIVED`;
+    if (runEndHistoryKicker) {
+      runEndHistoryKicker.textContent =
+        otHistory.length > 5 ? 'OVERTIME SUMMARY (LAST 5)' : 'OVERTIME SUMMARY';
     }
-  }
+    const shownOt = otHistory.slice(-5);
+    runEndShiftStrip.innerHTML = shownOt
+      .map((h) => {
+        const info = getShiftInfo(run, h.shiftNumber);
+        const banked = h.banks + (h.chuteNetBanks || 0);
+        const breached = h.breaches > 0 || h.endReason === 'out_of_hearts';
+        return `<div class="run-shift-pill is-overtime-pill${breached ? ' breached' : ''}">
+          <span class="run-shift-num">OT${info.lap}.${info.waveShiftNumber}</span>
+          <span class="run-ot-bolts">${boltIconMarkup(13)}<span>${banked}</span></span>
+        </div>`;
+      })
+      .join('');
+    runEndRetryBtn.classList.add('hidden');
+    if (runEndSecondaryRow) runEndSecondaryRow.classList.add('is-stacked');
+    runEndNewRunBtn.classList.remove('btn-slate-secondary');
+    runEndNewRunBtn.classList.add('btn-brass-cta');
+  } else {
+    if (runEndHistoryKicker) runEndHistoryKicker.textContent = 'SHIFT SUMMARY';
+    let totalStars = 0;
+    let maxStars = 0;
+    let stripHtml = '';
+    for (let i = 0; i < run.config.shiftCount; i++) {
+      const num = i + 1;
+      const h = run.history.find((entry) => entry.shiftNumber === num);
+      const wave = run.waves.shifts[i];
+      const possible = wave.parBolts !== undefined && wave.parBolts !== null ? 3 : 1;
+      maxStars += possible;
 
-  runEndStarsLine.textContent = `${totalStars} OF ${maxStars} STARS EARNED`;
-  runEndShiftStrip.innerHTML = stripHtml;
+      if (h) {
+        const sr = evaluateStars(h, wave.parBolts);
+        totalStars += sr.stars;
+        const earnedHtml = sr.stars > 0 ? `<span class="star-on">${'★'.repeat(sr.stars)}</span>` : '';
+        const emptyHtml = sr.stars < 3 ? `<span class="star-off">${'☆'.repeat(3 - sr.stars)}</span>` : '';
+        stripHtml += `<div class="run-shift-pill${h.breaches > 0 ? ' breached' : ''}">
+          <span class="run-shift-num">S${num}</span>
+          <span class="run-shift-stars">${earnedHtml}${emptyHtml}</span>
+        </div>`;
+      } else {
+        stripHtml += `<div class="run-shift-pill">
+          <span class="run-shift-num">S${num}</span>
+          <span class="run-shift-stars">---</span>
+        </div>`;
+      }
+    }
+
+    runEndStarsLine.textContent = `${totalStars} OF ${maxStars} STARS EARNED`;
+    runEndShiftStrip.innerHTML = stripHtml;
+    runEndRetryBtn.classList.remove('hidden');
+    runEndRetryBtn.textContent = `↻ RETRY SHIFT ${run.shiftNumber}`;
+    if (runEndSecondaryRow) runEndSecondaryRow.classList.remove('is-stacked');
+    runEndNewRunBtn.classList.add('btn-slate-secondary');
+    runEndNewRunBtn.classList.remove('btn-brass-cta');
+  }
 
   runEndHeartsText.textContent = `${run.hearts} / ${run.heartCapacity}`;
   renderHearts(runEndHeartsIcons, run.hearts, run.heartCapacity, { size: 28 });
-
-  runEndRetryBtn.textContent = `↻ RETRY SHIFT ${run.shiftNumber}`;
 
   setScreen('run-end');
 }
@@ -1641,32 +1825,41 @@ shiftEndContinueBtn.addEventListener('click', () => {
   }
 });
 
-shiftEndRetryBtn.addEventListener('click', () => {
+if (shiftEndEndRunBtn) {
+  shiftEndEndRunBtn.addEventListener('click', () => {
+    clearScheduledUi();
+    gameAudio.unlock();
+    if (!uiState.run) return;
+    showRunEndScreen({ endedEarly: true });
+  });
+}
+
+shiftEndRetryBtn.addEventListener('click', async () => {
+  if (!uiState.run || uiState.startingShift || getShiftInfo(uiState.run).overtime) return;
   clearScheduledUi();
   gameAudio.unlock();
-  if (!uiState.run) return;
   retryShift(uiState.run);
-  beginShiftPresentation();
+  await enterCurrentShift();
 });
 
-shopStartShiftBtn.addEventListener('click', () => {
+shopStartShiftBtn.addEventListener('click', async () => {
+  if (!uiState.run || uiState.run.phase !== 'shop' || uiState.startingShift) return;
   clearScheduledUi();
   gameAudio.unlock();
-  if (!uiState.run || uiState.run.phase !== 'shop') return;
   playtestLog.leaveShop({
     wallet: uiState.run.wallet,
     riveterCell: uiState.run.defenders.secondRiveterCell,
   });
   startNextShift(uiState.run);
-  beginShiftPresentation();
+  await enterCurrentShift();
 });
 
-runEndRetryBtn.addEventListener('click', () => {
+runEndRetryBtn.addEventListener('click', async () => {
+  if (!uiState.run || uiState.startingShift || getShiftInfo(uiState.run).overtime) return;
   clearScheduledUi();
   gameAudio.unlock();
-  if (!uiState.run) return;
   retryShift(uiState.run);
-  beginShiftPresentation();
+  await enterCurrentShift();
 });
 
 runEndNewRunBtn.addEventListener('click', async () => {

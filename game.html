@@ -248,8 +248,8 @@
           ></svg>
         </div>
 
-        <!-- Lever Strip (78px tall, 4 segments synced to currently animating beat) -->
-        <section class="lever-strip" aria-label="Reverse lever status">
+        <!-- Lever Strip (78px tall, dynamic reverse + rearm segments synced to currently animating beat) -->
+        <section class="lever-strip" id="gameLeverStrip" aria-label="Reverse lever status">
           <div class="lever-top">
             <span class="state-badge state-ready" id="leverStateBadge">READY</span>
             <div class="beat-meter">
@@ -295,10 +295,12 @@
 
           <div class="modal-banner" id="shiftEndBanner">SHIFT 1 COMPLETE</div>
 
-          <div class="stars-grid" id="shiftEndStars"></div>
-          <div class="stars-summary-row">
-            <div class="stars-summary" id="shiftEndStarsSummary">2 OF 3 STARS</div>
-            <span class="new-best-pill hidden" id="shiftEndNewBest">NEW BEST</span>
+          <div class="shift-end-stars-section" id="shiftEndStarsSection">
+            <div class="stars-grid" id="shiftEndStars"></div>
+            <div class="stars-summary-row">
+              <div class="stars-summary" id="shiftEndStarsSummary">2 OF 3 STARS</div>
+              <span class="new-best-pill hidden" id="shiftEndNewBest">NEW BEST</span>
+            </div>
           </div>
 
           <div class="stat-box">
@@ -326,7 +328,10 @@
           </div>
 
           <div class="modal-actions">
-            <button type="button" class="btn-brass-cta" id="shiftEndContinueBtn">CONTINUE ▶</button>
+            <div class="shift-end-primary-row" id="shiftEndPrimaryRow">
+              <button type="button" class="btn-brass-cta" id="shiftEndContinueBtn">CONTINUE ▶</button>
+              <button type="button" class="btn-slate-secondary hidden" id="shiftEndEndRunBtn">End run</button>
+            </div>
             <button type="button" class="btn-slate-secondary" id="shiftEndRetryBtn">↻ RETRY SHIFT</button>
           </div>
         </div>
@@ -423,7 +428,7 @@
             </div>
 
             <div class="stat-box run-history-box">
-              <span class="stat-kicker">SHIFT SUMMARY</span>
+              <span class="stat-kicker" id="runEndHistoryKicker">SHIFT SUMMARY</span>
               <div class="run-shift-strip" id="runEndShiftStrip"></div>
             </div>
 
@@ -437,7 +442,7 @@
 
             <div class="modal-actions">
               <button type="button" class="btn-brass-cta" id="runEndRetryBtn">↻ RETRY SHIFT</button>
-              <div class="run-end-secondary-row">
+              <div class="run-end-secondary-row" id="runEndSecondaryRow">
                 <button type="button" class="btn-slate-secondary" id="runEndNewRunBtn">NEW RUN</button>
                 <button type="button" class="btn-slate-secondary btn-copy-results" id="runEndCopyBtn">Copy results</button>
               </div>

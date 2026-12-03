@@ -568,6 +568,59 @@ body {
   white-space: nowrap;
 }
 
+/* Overtime top bar & "OVERTIME · LAP N" pill (sized so it fits cleanly at 360px & 390px even with 5 hearts) */
+.top-bar.is-overtime {
+  padding-left: 10px;
+  padding-right: 10px;
+  gap: 6px;
+}
+
+.top-bar.is-overtime .hearts-pill {
+  width: 104px;
+  padding: 0 5px;
+  gap: 2px;
+}
+
+.top-bar.is-overtime .hearts-pill.compact-4 {
+  width: 110px;
+  gap: 1.5px;
+}
+
+.top-bar.is-overtime .hearts-pill.compact-5 {
+  width: 114px;
+  gap: 1px;
+}
+
+.top-bar.is-overtime .wallet-pill {
+  width: auto;
+  min-width: 74px;
+  padding: 0 7px;
+  gap: 5px;
+}
+
+.shift-pill.is-overtime {
+  min-width: 0;
+  padding: 5px 6px 4px;
+  background: linear-gradient(180deg, #341b21 0%, #24151c 100%);
+  border-color: var(--ember);
+  box-shadow: inset 0 0 12px rgba(229, 85, 59, 0.25);
+}
+
+.shift-pill.is-overtime::before {
+  background: var(--ember-hi);
+  opacity: 0.42;
+}
+
+.shift-pill.is-overtime .shift-pill-label {
+  font-size: 12px;
+  letter-spacing: 0.25px;
+  color: var(--brass-hi);
+}
+
+.shift-pill.is-overtime .shift-progress-fill {
+  background: linear-gradient(90deg, var(--ember) 0%, var(--brass-hi) 100%);
+}
+
 .shift-progress-track {
   width: 100%;
   height: 10px;
@@ -770,8 +823,12 @@ body {
 
 .cycle-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(var(--cycle-cols, 4), minmax(0, 1fr));
   gap: 6px;
+}
+
+.cycle-row.is-dense {
+  gap: 4px;
 }
 
 .cycle-seg {
@@ -786,6 +843,7 @@ body {
   align-items: center;
   justify-content: center;
   white-space: nowrap;
+  padding: 0 2px;
 }
 
 .cycle-seg.active-rev,
@@ -807,6 +865,57 @@ body {
   background: #1e293d;
   border-color: #364662;
   color: var(--bone);
+}
+
+/* Overheated Overtime lever strip (3 rearm segments, ember glow) */
+.lever-strip.is-overtime {
+  background: linear-gradient(180deg, #321b20 0%, #22141a 100%);
+  border-color: var(--ember);
+  box-shadow: inset 0 0 18px rgba(229, 85, 59, 0.28);
+}
+
+.lever-strip.is-overtime::before {
+  background: linear-gradient(90deg, var(--ember) 0%, var(--brass) 50%, var(--ember) 100%);
+  opacity: 0.45;
+}
+
+.lever-strip.is-overtime .beat-meter-label {
+  color: #e4c2b5;
+}
+
+.lever-strip.is-overtime .beat-meter-fill {
+  background: linear-gradient(90deg, var(--ember) 0%, var(--brass-hi) 100%);
+}
+
+.lever-strip.is-overtime .state-rearming {
+  background: #401c1a;
+  border-color: var(--ember);
+  color: var(--brass-hi);
+}
+
+.lever-strip.is-overtime .cycle-seg.is-rearm-seg {
+  background: #2b171c;
+  border-color: #7a3427;
+  color: #e4bfb2;
+}
+
+.lever-strip.is-overtime .cycle-seg.is-rearm-seg.active-rearm {
+  background: var(--ember);
+  border-color: var(--brass-hi);
+  color: var(--bone);
+  box-shadow: 0 0 8px rgba(229, 85, 59, 0.55);
+}
+
+.lever-strip.is-overtime .cycle-seg.is-rearm-seg.done {
+  background: #3d2122;
+  border-color: #a94934;
+  color: var(--brass-hi);
+}
+
+.reverse-lever.is-overtime .lever-sub-pill {
+  background: #2d181c;
+  border-color: var(--ember);
+  color: var(--brass-hi);
 }
 
 /* Reverse Lever Well & 3D Mechanical Thumb Button */
@@ -1060,6 +1169,18 @@ body {
 .modal-banner.banner-ember {
   background: var(--ember);
   color: var(--bone);
+}
+
+.modal-banner.banner-overtime {
+  background: linear-gradient(180deg, #52241c 0%, #381816 100%);
+  border-color: var(--ember);
+  color: var(--brass-hi);
+}
+
+.shift-end-stars-section {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1dvh, 10px);
 }
 
 .stars-grid {
@@ -1333,6 +1454,38 @@ body {
   margin-top: 2px;
 }
 
+.shift-end-primary-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.shift-end-primary-row.is-split {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.shift-end-primary-row.is-split .btn-brass-cta,
+.shift-end-primary-row.is-split .btn-slate-secondary {
+  height: clamp(50px, 7.2dvh, 60px);
+  font-size: clamp(16.5px, 2.4dvh, 19.5px);
+  letter-spacing: 0.9px;
+  padding: 0 8px;
+  white-space: nowrap;
+  margin-bottom: 6px;
+}
+
+.btn-brass-cta.is-overtime-cta {
+  background: linear-gradient(180deg, #f2b444 0%, #e57a34 100%);
+  box-shadow: 0 6px 0 #8d3716, 0 6px 0 3.5px var(--ink);
+}
+
+.btn-brass-cta.is-overtime-cta:active {
+  box-shadow: 0 2px 0 #8d3716, 0 2px 0 3.5px var(--ink);
+}
+
 .btn-brass-cta {
   position: relative;
   width: 100%;
@@ -1518,6 +1671,11 @@ body {
   max-width: 30px;
   width: 100%;
   height: auto;
+}
+
+.preview-raider-svg.is-compact {
+  flex: 0 1 22px;
+  max-width: 22px;
 }
 
 .preview-raiders.is-dense .preview-raider-svg {
@@ -1947,6 +2105,30 @@ body {
   border-color: var(--ember);
 }
 
+.run-shift-pill.is-overtime-pill {
+  background: #2b1920;
+  border-color: #7d3629;
+}
+
+.run-shift-pill.is-overtime-pill.breached {
+  border-color: var(--ember);
+}
+
+.run-shift-pill.is-overtime-pill .run-shift-num {
+  color: var(--brass-hi);
+}
+
+.run-ot-bolts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--bone);
+  font-variant-numeric: tabular-nums;
+}
+
 .run-shift-num {
   font-size: 12px;
   font-weight: 900;
@@ -1974,11 +2156,22 @@ body {
   gap: 8px;
 }
 
+.run-end-secondary-row.is-stacked {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1.2dvh, 12px);
+}
+
 .run-end-secondary-row .btn-slate-secondary {
   font-size: clamp(14.5px, 2.1dvh, 16.5px);
   letter-spacing: 0.6px;
   padding: 0 8px;
   white-space: nowrap;
+}
+
+.run-end-secondary-row.is-stacked .btn-slate-secondary {
+  font-size: clamp(16.5px, 2.3dvh, 18.5px);
+  letter-spacing: 1.1px;
 }
 
 .btn-copy-results {
