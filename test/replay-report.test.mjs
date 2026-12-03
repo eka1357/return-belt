@@ -100,3 +100,10 @@ test('[replay] alignTaps pairs taps within 4 beats in order and reports missed a
   assert.deepEqual(alignTaps([3], []), [{ par: 3, you: null, diff: null }]);
   assert.deepEqual(alignTaps([], [2]), [{ par: null, you: 2, diff: null }]);
 });
+
+test('[replay] CRLF (as the Copy results button writes it on Windows) and LF reports read the same', () => {
+  const lf = REPORT.replace(/\r\n/g, '\n');
+  const crlf = lf.replace(/\n/g, '\r\n');
+  assert.deepEqual(parseReport(crlf), parseReport(lf));
+  assert.equal(parseReport(crlf).entries.length, 10);
+});
