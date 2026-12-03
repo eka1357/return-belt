@@ -768,7 +768,7 @@ export const ENGINE_RULES = [
   ['without Overtime the run ends after the last shift', '  } else if (run.shiftNumber >= run.config.shiftCount && !run.config.overtime) {', '  } else if (run.shiftNumber >= run.config.shiftCount) {'],
   ['Overtime: a shop after every shift from the last regular one', "    // Overtime: a shop after the last regular shift and after every overtime shift.\n    run.phase = 'shop';", "    run.phase = 'over';\n    run.result = 'survived';"],
   ['Overtime laps replay the wave set', 'waveShiftNumber: ((shiftNumber - 1) % count) + 1,', 'waveShiftNumber: Math.min(shiftNumber, count),'],
-  ['Overtime HP grows with the lap', 'hpBonus: lap * config.overtimeHpBonus };', 'hpBonus: lap > 0 ? config.overtimeHpBonus : 0 };'],
+  ['Overtime HP grows with the lap', 'hpBonus: lap * config.overtimeHpBonus, hpCap', 'hpBonus: lap > 0 ? config.overtimeHpBonus : 0, hpCap'],
   ['Overtime HP is capped', 'Math.max(hp, Math.min(cap, hp + bonus))', 'hp + bonus'],
   ['Overtime HP cap rises from lap 3', 'hpCap: Math.max(OVERTIME_HP_CAP, lap + 3) };', 'hpCap: OVERTIME_HP_CAP };'],
   ['Overtime raiders board boosted', "if (e.type === 'raider') entry.hp = boostedHp(e.hp as number, place.hpBonus, place.hpCap);", "if (e.type === 'raider') entry.hp = e.hp;"],
