@@ -36,7 +36,7 @@ export { validateWaves } from './waves.js';
  * @property {number[]} [secondRiveterCells=[1,2,4,5]] Cells the second riveter may be placed on.
  * @property {DefenderCosts} [costs]         Prices in bolts.
  * @property {boolean}  [overtime=false]     Overtime: after the last shift, endless laps of the wave set (rules.md, Overtime).
- * @property {number}   [overtimeHpBonus=1]  Overtime: HP added to every raider per lap, capped at OVERTIME_HP_CAP (5).
+ * @property {number}   [overtimeHpBonus=1]  Overtime: HP added to every raider per lap, capped at max(OVERTIME_HP_CAP, lap + 3).
  * @property {number}   [overtimeBeatMs=900] Overtime: beat length of overtime shifts (presentation only).
  * @property {number}   [overtimeRearmBeats=3] Overtime: rearmBeats of overtime shifts.
  */
@@ -157,7 +157,9 @@ function riveterCellsFor(run) {
 /**
  * Where a shift number falls: lap 0 is the regular shifts 1..shiftCount; lap
  * k >= 1 is the k-th Overtime lap, replaying the wave set with +k x
- * overtimeHpBonus raider HP.
+ * overtimeHpBonus raider HP, capped at hpCap: OVERTIME_HP_CAP (5) in laps 1
+ * and 2, then lap + 3 (6, 7, ...), so raider HP grows without bound and every
+ * run ends eventually.
  */
 function shiftPlace(config, shiftNumber) {
   const count = config.shiftCount;
@@ -167,11 +169,12 @@ function shiftPlace(config, shiftNumber) {
     overtime: lap > 0,
     waveShiftNumber: ((shiftNumber - 1) % count) + 1,
     hpBonus: lap * config.overtimeHpBonus,
+    hpCap: Math.max(OVERTIME_HP_CAP, lap + 3),
   };
 }
 
-/** A raider's HP in a shift with this bonus: never above OVERTIME_HP_CAP (and never lowered). */
-const boostedHp = (hp, bonus) => (bonus > 0 ? Math.max(hp, Math.min(OVERTIME_HP_CAP, hp + bonus)) : hp);
+/** A raider's HP in a shift with this bonus: never above the lap's cap (and never lowered). */
+const boostedHp = (hp, bonus, cap) => (bonus > 0 ? Math.max(hp, Math.min(cap, hp + bonus)) : hp);
 
 function checkShiftNumber(state, shiftNumber) {
   const { shiftCount, overtime } = state.config;
@@ -190,7 +193,7 @@ function buildShiftState(run) {
   const idFor = createIdAssigner(shift.entries.map((e) => e.id));
   const entries = shift.entries.map((e, i) => ({
     ...e,
-    ...(e.type === 'raider' ? { hp: boostedHp(e.hp, place.hpBonus) } : {}),
+    ...(e.type === 'raider' ? { hp: boostedHp(e.hp, place.hpBonus, place.hpCap) } : {}),
     id: idFor(e.id, `S${n}-`, i),
   }));
   const shiftConfig = { ...run.config, riveterCells: riveterCellsFor(run) };
@@ -485,7 +488,7 @@ export function getShiftPreview(state, shiftNumber) {
   const shift = state.waves.shifts[place.waveShiftNumber - 1];
   return {
     shiftNumber,
-    raiders: shift.entries.filter((e) => e.type === 'raider').map((e) => boostedHp(e.hp, place.hpBonus)),
+    raiders: shift.entries.filter((e) => e.type === 'raider').map((e) => boostedHp(e.hp, place.hpBonus, place.hpCap)),
     bolts: shift.entries.filter((e) => e.type === 'bolt').length,
     tip: shift.tip === undefined ? null : shift.tip,
   };
@@ -498,7 +501,7 @@ export function getShiftPreview(state, shiftNumber) {
  * @property {boolean} overtime               lap > 0.
  * @property {number|null} overtimeShiftNumber 1, 2, ... counted from the first overtime shift; null otherwise.
  * @property {number} waveShiftNumber         Which shift of the wave set it plays (1 to shiftCount).
- * @property {number} hpBonus                 HP added to every raider (lap x overtimeHpBonus; HP stays at most OVERTIME_HP_CAP).
+ * @property {number} hpBonus                 HP added to every raider (lap x overtimeHpBonus; HP stays at most max(OVERTIME_HP_CAP, lap + 3)).
  * @property {number} beatMs                  config.beatMs, or overtimeBeatMs in Overtime.
  * @property {number} rearmBeats              Forward beats before the lever is ready again after a pulse:
  *                                            config.rearmBeats, or overtimeRearmBeats in Overtime.

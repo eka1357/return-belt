@@ -1,7 +1,8 @@
 // Every tunable number in Return Belt, with today's prototype values as defaults.
 // spec/rules.md has the same table; keep them in sync.
 
-// Overtime raises raider HP at run time, but never above this.
+// Overtime raises raider HP at run time, but never above this in laps 1 and 2;
+// from lap 3 the cap is lap + 3 (6, 7, ...), so every run ends eventually.
 export const OVERTIME_HP_CAP = 5;
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -25,7 +26,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   costs: Object.freeze({ secondRiveter: 8, chuteNet: 3, doorPlate: 6, secondDoorPlate: 9 }),
   // Overtime (off until the UI turns it on): after the last shift the run goes
   // on through laps of the same shifts, a shop after every shift. Lap k adds
-  // k x overtimeHpBonus HP to every raider (never above OVERTIME_HP_CAP) and
+  // k x overtimeHpBonus HP to every raider (never above max(OVERTIME_HP_CAP, k + 3)) and
   // uses a beat of overtimeBeatMs; the lever re-arms in overtimeRearmBeats
   // instead of rearmBeats. Wave data keeps raiders at 2 to 4 HP.
   overtime: false,

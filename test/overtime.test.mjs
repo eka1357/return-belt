@@ -1,7 +1,7 @@
 // Overtime (spec/rules.md, "Overtime"): off by default; when config.overtime is
 // on, the run continues after the last shift through endless laps of the wave
 // set, a shop after every shift, raiders +lap x overtimeHpBonus HP (capped at
-// OVERTIME_HP_CAP), beat overtimeBeatMs, lever re-arm overtimeRearmBeats, no
+// max(OVERTIME_HP_CAP, lap + 3)), beat overtimeBeatMs, lever re-arm overtimeRearmBeats, no
 // par or stars, until hearts run out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -70,15 +70,22 @@ test('[overtime] on: after the last shift a shop opens and the run goes on throu
   assert.deepEqual(api.getShiftInfo(run, 15), { shiftNumber: 15, lap: 2, overtime: true, overtimeShiftNumber: 10, waveShiftNumber: 5, hpBonus: 2, beatMs: 900, rearmBeats: 3, parBolts: null });
 });
 
-test('[overtime] lap k adds k x overtimeHpBonus HP to every raider, never above OVERTIME_HP_CAP', () => {
+test('[overtime] lap k adds k x overtimeHpBonus HP to every raider, never above max(OVERTIME_HP_CAP, k + 3)', () => {
   assert.equal(api.OVERTIME_HP_CAP, 5);
   const run = api.createRun({ overtime: true }, WAVES, 1);
   const base5 = WAVES.shifts[4].entries.filter((e) => e.type === 'raider').map((e) => e.hp); // [2, 3, 3, 2, 4]
-  const capped = (bonus) => base5.map((hp) => Math.min(5, hp + bonus));
+  const capped = (bonus, cap = 5) => base5.map((hp) => Math.min(cap, hp + bonus));
   assert.deepEqual(api.getShiftPreview(run, 5).raiders, base5, 'regular shifts unchanged');
   assert.deepEqual(api.getShiftPreview(run, 10).raiders, capped(1), 'lap 1');
   assert.deepEqual(api.getShiftPreview(run, 15).raiders, capped(2), 'lap 2');
-  assert.deepEqual(api.getShiftPreview(run, 40).raiders, [5, 5, 5, 5, 5], 'lap 7: all at the cap');
+  assert.deepEqual(api.getShiftPreview(run, 20).raiders, capped(3, 6), 'lap 3: the cap is 6');
+  assert.deepEqual(api.getShiftPreview(run, 20).raiders, [5, 6, 6, 5, 6]);
+  assert.deepEqual(api.getShiftPreview(run, 25).raiders, capped(4, 7), 'lap 4: the cap is 7');
+  assert.deepEqual(api.getShiftPreview(run, 40).raiders, [9, 10, 10, 9, 10], 'lap 7: the cap is 10');
+  assert.deepEqual(api.getShiftPreview(run, 505).raiders, [102, 103, 103, 102, 103], 'lap 100: HP keeps growing');
+  // With a big bonus the cap binds every lap: 5, 5, 6, 7, ...
+  const big = api.createRun({ overtime: true, overtimeHpBonus: 4 }, WAVES, 1);
+  assert.deepEqual([5, 10, 15, 20, 25].map((n) => Math.max(...api.getShiftPreview(big, n).raiders)), [4, 5, 5, 6, 7]);
   assert.equal(api.getShiftPreview(run, 6).tip, WAVES.shifts[0].tip, 'the tip is the wave shift\'s');
   // The belt really boards them at that HP.
   const bonus2 = api.createRun({ overtime: true, overtimeHpBonus: 2 }, tinyWaves([]), 1);
@@ -176,4 +183,65 @@ test('[overtime] getShiftInfo and getShiftPreview reject bad shift numbers; getS
   }
   api.getShiftInfo(run, 123);
   assert.equal(JSON.stringify(run), before);
+});
+
+// Best play: the fewest breaches any tap sequence gets on a shift, by an
+// exhaustive search over tap / no tap on every ready beat (one frontier per beat,
+// states merged on everything that decides the future; the same search as
+// tools/solver.mjs, which cannot take boosted raiders). Shifts are independent
+// with no purchases, so a run's best play is the best play of every shift.
+function fewestBreaches(start) {
+  const h0 = start.history.length;
+  const branch = (run, tap) => {
+    const s = run.shift;
+    const copy = { ...run, history: [...run.history], shift: {
+      ...s, raiders: s.raiders.map((r) => ({ ...r })), bolts: s.bolts.map((b) => ({ ...b })),
+      scheduledLoads: s.scheduledLoads.map((l) => ({ ...l })), counters: { ...s.counters },
+      beatLog: [], acceptedTapBeats: [], rejectedTapBeats: [],
+    } };
+    api.stepBeat(copy, tap);
+    return copy;
+  };
+  const key = ({ shift: s }) => JSON.stringify([s.phase, s.phaseBeatsLeft, s.direction,
+    s.raiders.filter((r) => r.status === 'alive').map((r) => [r.pos, r.hp]),
+    s.bolts.filter((b) => b.status === 'on_belt').map((b) => b.pos),
+    s.scheduledLoads.findIndex((l) => !l.loaded), s.counters.scraps > 0, s.counters.breaches]);
+  let best = Infinity;
+  let frontier = [start];
+  while (frontier.length) {
+    const next = new Map();
+    for (const parent of frontier) {
+      for (const tap of parent.shift.phase === 'ready' ? [false, true] : [false]) {
+        const run = branch(parent, tap);
+        if (run.history.length > h0) best = Math.min(best, run.history.at(-1).breaches);
+        else if (run.shift.counters.breaches < best) next.set(key(run), run);
+      }
+    }
+    frontier = [...next.values()];
+  }
+  return best;
+}
+
+test('[overtime] the rising HP cap ends every run: best play with no purchases runs out of hearts by overtime shift 14 in both wave sets', () => {
+  for (const file of ['data/waves.json', 'data/waves-b.json']) {
+    const waves = JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    // Each shift judged alone, from the shop before it, with hearts to spare.
+    const base = api.createRun({ overtime: true, maxHearts: 99 }, waves, 0);
+    playTo(base, 5);
+    api.runShift(base, afterRiveter);
+    assert.deepEqual([base.phase, base.shiftNumber, base.hearts], ['shop', 5, 3]);
+    const perShift = [];
+    for (let k = 1; k <= 14; k++) {
+      const run = structuredClone(base);
+      run.hearts = 99;
+      run.shiftNumber = 5 + k - 1;
+      api.startNextShift(run);
+      assert.deepEqual([run.shiftNumber, api.getShiftInfo(run).overtimeShiftNumber], [5 + k, k]);
+      perShift.push(fewestBreaches(run));
+    }
+    const lostBy = (k) => perShift.slice(0, k).reduce((a, b) => a + b, 0);
+    assert.equal(lostBy(10), 0, `${file}: laps 1 and 2 can still be cleared without a breach`);
+    assert.ok(lostBy(13) < api.DEFAULT_CONFIG.startingHearts, `${file}: best play still has a heart after overtime shift 13 (${perShift})`);
+    assert.ok(lostBy(14) >= api.DEFAULT_CONFIG.startingHearts, `${file}: best play is out of hearts by overtime shift 14 (${perShift})`);
+  }
 });

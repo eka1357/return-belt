@@ -285,8 +285,13 @@ before until the UI turns it on. With `overtime: true`:
   `k * shiftCount + 1` to `(k + 1) * shiftCount` (lap 0 is the regular shifts).
 - Every overtime shift is followed by a shop, whatever `shopAfterShifts` says.
 - In lap k every raider has k x `overtimeHpBonus` (1) more HP, never above
-  `OVERTIME_HP_CAP` (5); a raider already at the cap stays there, and none
-  loses HP. Wave data still keeps raiders at 2 to 4 HP (`validateWaves`): the
+  the lap's cap: `OVERTIME_HP_CAP` (5) in laps 1 and 2, then k + 3 (6 in lap
+  3, 7 in lap 4, ...), so the cap is max(`OVERTIME_HP_CAP`, k + 3). A raider
+  already at the cap stays there, and none loses HP. Because raider HP grows
+  without bound while a shift deals bounded damage before its cap (R12: every
+  raider left at the cap is a breach), every run ends eventually, whatever is
+  bought. With no purchases, best play clears laps 1 and 2 without a breach
+  and is out of hearts by overtime shift 14 (lap 3) in both wave sets. Wave data still keeps raiders at 2 to 4 HP (`validateWaves`): the
   bonus is added at run time, and `getShiftPreview` shows the boosted HP.
 - Overtime shifts use `overtimeBeatMs` (900) as their beat (presentation only:
   the shift's `config.beatMs`).
@@ -312,7 +317,7 @@ segments to draw (`overtimeRearmBeats` in Overtime), `parBolts` is null in
 Overtime. With Overtime on,
 `getShiftInfo` and `getShiftPreview` accept any integer shift number from 1 up;
 with it off, 1 to `shiftCount`. Anything else throws `RangeError`.
-[`[overtime] off by default: config.overtime is false and the run ends after the last shift as before`, `[overtime] on: after the last shift a shop opens and the run goes on through laps of the same wave set`, `[overtime] lap k adds k x overtimeHpBonus HP to every raider, never above OVERTIME_HP_CAP`, `[overtime] the lever re-arms in overtimeRearmBeats in overtime shifts, rearmBeats in regular ones`, `[overtime] overtime shifts have no par and no stars; the score keeps counting; the run ends at zero hearts`, `[overtime] retry, buying and moving work in overtime; retry replays the same overtime shift`, `[overtime] getShiftInfo and getShiftPreview reject bad shift numbers; getShiftInfo is pure`, all in `test/overtime.test.mjs`; `[port] BeltSim.ts matches the run API through Overtime: laps of data/waves.json with boosted raiders, a shop after every shift, no stars`]
+[`[overtime] off by default: config.overtime is false and the run ends after the last shift as before`, `[overtime] on: after the last shift a shop opens and the run goes on through laps of the same wave set`, `[overtime] lap k adds k x overtimeHpBonus HP to every raider, never above max(OVERTIME_HP_CAP, k + 3)`, `[overtime] the rising HP cap ends every run: best play with no purchases runs out of hearts by overtime shift 14 in both wave sets`, `[overtime] the lever re-arms in overtimeRearmBeats in overtime shifts, rearmBeats in regular ones`, `[overtime] overtime shifts have no par and no stars; the score keeps counting; the run ends at zero hearts`, `[overtime] retry, buying and moving work in overtime; retry replays the same overtime shift`, `[overtime] getShiftInfo and getShiftPreview reject bad shift numbers; getShiftInfo is pure`, all in `test/overtime.test.mjs`; `[port] BeltSim.ts matches the run API through Overtime: laps of data/waves.json with boosted raiders, a shop after every shift, no stars`]
 
 ## Prototype compatibility
 
@@ -396,7 +401,7 @@ per run with `createRun(config, …)`.
 | `costs.doorPlate` | 6 | Bolts, first door plate |
 | `costs.secondDoorPlate` | 9 | Bolts, second door plate |
 | `overtime` | false | Overtime: after the last shift, endless laps of the wave set (see Overtime) |
-| `overtimeHpBonus` | 1 | Overtime: HP added to every raider per lap at run time, total capped at `OVERTIME_HP_CAP` (5) |
+| `overtimeHpBonus` | 1 | Overtime: HP added to every raider per lap at run time, total capped at max(`OVERTIME_HP_CAP` (5), lap + 3) |
 | `overtimeBeatMs` | 900 | Overtime: beat length of overtime shifts (presentation only) |
 | `overtimeRearmBeats` | 3 | Overtime: forward rearm beats per pulse in overtime shifts (replaces `rearmBeats`) |
 
