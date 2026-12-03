@@ -1,96 +1,147 @@
-// npm run publish:play [-- --dry-run] [-- --out <dir>]
-//
-// Builds the public playtest copy of game.html from a clean checkout of
-// origin/main and pushes it to eka1357/return-belt-play, which GitHub Pages
-// serves at https://eka1357.github.io/return-belt-play/.
-//
-// The copy holds only what game.html needs at runtime:
-//   - game.html and every file it links (game.css, the module entry);
-//   - the JS modules those import, followed recursively (src/app/game, src/sim);
-//   - what the game fetches at runtime: data/waves*.json and assets/audio/*.wav;
-//   - index.html (opens game.html, keeping ?query) and build.json (source commit
-//     and dates), plus .nojekyll so Pages serves the files as they are.
-// No specs, tests, tools, docs or agent files. The build fails if a shipped
-// module imports a file that is missing, or names a .json/.wav file that is
-// not in the copy.
-//
-// --dry-run builds and lists the files without pushing; --out keeps the build
-// in <dir> (default: a temporary folder, removed afterwards).
+// npm run publish:play [-- --dry-run] [-- --out <new or empty directory>]
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const PUBLIC_REPO = 'https://github.com/eka1357/return-belt-play.git';
-const PUBLIC_URL = 'https://eka1357.github.io/return-belt-play/';
 const SOURCE_REPO = 'eka1357/return-belt';
-const ENTRY = 'game.html';
-// Fetched at runtime (fetch() URLs, not imports): see DEFAULT_WAVES_URL and
-// VARIANT_WAVES_URL in src/app/game/main.js and AUDIO_BASE in src/app/game/audio.js.
-const RUNTIME_GLOBS = [
-  ['data', /^waves(-[a-z0-9]+)?\.json$/],
-  ['assets/audio', /\.wav$/],
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// New runtime dependencies require a reviewed change here. Discovery only checks this list.
+const runtime = [
+  'game.html', 'game.css', 'data/waves.json', 'data/waves-b.json',
+  ...['audio', 'main', 'playtest-log', 'records', 'stage-renderer', 'svg-art']
+    .map(name => 'src/app/game/' + name + '.js'),
+  ...['api', 'config', 'encounters', 'engine', 'waves'].map(name => 'src/sim/' + name + '.js'),
+  ...['bank-chime', 'breach-alarm', 'double-hit', 'latch-click', 'locked-buzz', 'one-star',
+    'raider-kill', 'riveter-slam', 'scrap-thud', 'shift-complete', 'shop-buy', 'triple-hit',
+    'workshop-bass', 'workshop-groove', 'workshop-lead'].map(name => 'assets/audio/' + name + '.wav'),
 ];
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
-const dryRun = args.includes('--dry-run');
-const outArg = args.includes('--out') ? args[args.indexOf('--out') + 1] : null;
+function gitBytes(cwd, args, input) {
+  // Always address this checkout and its own index/object store, even inside a Git hook.
+  const env = { ...process.env };
+  for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE']) delete env[key];
+  return execFileSync('git', ['--no-replace-objects', ...args], {
+    cwd, env, input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024,
+  });
+}
+const git = (cwd, ...args) => gitBytes(cwd, args).toString().trim();
 
-const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
-const toPosix = (p) => p.split(path.sep).join('/');
+export function assertCleanCheckout(src) {
+  const root = git(src, 'rev-parse', '--show-toplevel');
+  if (path.relative(fs.realpathSync(root), fs.realpathSync(src))) throw new Error('Expected a checkout root');
+  if (git(src, 'status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none')) {
+    throw new Error('Source checkout is dirty');
+  }
+}
 
-/** Every local file game.html needs, as posix paths relative to the checkout. */
-export function collectRuntimeFiles(src) {
-  const files = new Set();
-  const queue = [ENTRY];
-  const add = (rel, from) => {
-    const file = path.join(src, rel);
-    if (!fs.existsSync(file)) throw new Error(`${from} needs ${rel}, which is not in origin/main`);
-    if (!files.has(rel)) {
-      files.add(rel);
-      queue.push(rel);
-    }
-  };
-  files.add(ENTRY);
-  while (queue.length) {
-    const rel = queue.shift();
-    const text = fs.readFileSync(path.join(src, rel), 'utf8');
-    const dir = path.posix.dirname(rel);
-    const local = (ref) => !/^(?:[a-z]+:|\/\/|#|data:)/i.test(ref);
-    const resolve = (ref) => path.posix.normalize(path.posix.join(dir, ref.split(/[?#]/)[0]));
-    let refs = [];
-    if (rel.endsWith('.html')) {
-      refs = [...text.matchAll(/\b(?:src|href)\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
-    } else if (rel.endsWith('.css')) {
-      refs = [...text.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)].map((m) => m[1]);
-      refs.push(...[...text.matchAll(/@import\s+['"]([^'"]+)['"]/g)].map((m) => m[1]));
-    } else if (rel.endsWith('.js') || rel.endsWith('.mjs')) {
-      const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-      refs = [
-        ...[...code.matchAll(/\bfrom\s*['"]([^'"]+)['"]/g)].map((m) => m[1]),
-        ...[...code.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]),
-        ...[...code.matchAll(/^\s*import\s*['"]([^'"]+)['"]/gm)].map((m) => m[1]),
-      ];
-    }
-    for (const ref of refs.filter(local)) add(resolve(ref), rel);
+// Inspect ASCII credential formats even in binary metadata. Diagnostics never include matched bytes.
+function checkContent(name, bytes) {
+  const text = bytes.toString('latin1');
+  if (/-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----|github_pat_[A-Za-z0-9_]{22,}|gh[pousr]_[A-Za-z0-9]{36,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,}/.test(text)) {
+    throw new Error('Possible credential in ' + name);
   }
-  for (const [dir, pattern] of RUNTIME_GLOBS) {
-    const abs = path.join(src, dir);
-    if (!fs.existsSync(abs)) throw new Error(`${dir} is not in origin/main`);
-    for (const name of fs.readdirSync(abs).filter((n) => pattern.test(n))) files.add(`${dir}/${name}`);
-  }
-  // Every .json/.wav file a shipped module names must be in the copy.
-  const shipped = new Set([...files].map((f) => path.posix.basename(f)));
-  for (const rel of files) {
-    if (!/\.m?js$/.test(rel)) continue;
-    const code = fs.readFileSync(path.join(src, rel), 'utf8');
-    for (const m of code.matchAll(/['"`]([^'"`\s]*?([\w-]+\.(?:json|wav|mp3|ogg|png|jpg|svg|webp)))['"`]/g)) {
-      if (!shipped.has(m[2])) throw new Error(`${rel} names ${m[1]}, which the build does not ship`);
+}
+
+function validateDependencies(files) {
+  const seen = new Set();
+  function visit(name) {
+    if (seen.has(name)) return;
+    seen.add(name);
+    if (!/\.(html|css|js)$/.test(name)) return;
+    const text = files.get(name).toString();
+    function need(ref, dir = path.posix.dirname(name)) {
+      if (/^(?:[a-z]+:|\/\/|#)/i.test(ref)) return;
+      const pathname = ref.split(/[?#]/)[0];
+      if (!pathname) return;
+      const target = path.posix.join(dir, pathname);
+      if (!files.has(target)) throw new Error(name + ' references an unapproved path: ' + target);
+      visit(target);
+    }
+    if (name.endsWith('.html')) {
+      for (const m of text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/\b(?:src|href)\s*=\s*(['"])(.*?)\1/gi)) need(m[2]);
+    } else if (name.endsWith('.css')) {
+      const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)|@import\s+['"]([^'"]+)['"]/gi)) need(m[1] ?? m[2]);
+    } else {
+      const js = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      for (const m of js.matchAll(/\b(?:from\s*|import\s*(?:\(\s*)?)['"]([^'"]+)['"]/g)) need(m[1]);
+      // Wave URLs resolve against the document. The audio module joins filenames to AUDIO_BASE.
+      const audioBase = name === 'src/app/game/audio.js' && js.match(/\bconst AUDIO_BASE\s*=\s*['"]([^'"]+)['"]/);
+      for (const m of js.matchAll(/['"\x60]([^'"\x60\s]+\.(?:json|wav|mp3|ogg|png|jpg|svg|webp))['"\x60]/gi)) {
+        need(m[1], audioBase && !m[1].includes('/') ? audioBase[1] : '.');
+      }
     }
   }
-  return [...files].sort();
+  visit('game.html');
+  for (const name of files.keys()) if (!seen.has(name)) throw new Error('Unused runtime manifest entry: ' + name);
+}
+
+export function buildFiles(src, revision) {
+  const commit = git(src, 'rev-parse', '--verify', revision + '^{commit}');
+  const tree = git(src, 'ls-tree', '-z', commit, '--', ...runtime).split('\0');
+  const ids = new Map();
+  for (const entry of tree) {
+    const match = /^(?:100644|100755) blob ([a-f0-9]+)\t(.+)$/.exec(entry);
+    if (match) ids.set(match[2], match[1]);
+  }
+  for (const name of runtime) if (!ids.has(name)) throw new Error('Expected a regular tracked file: ' + name);
+
+  const files = new Map();
+  function addFile(name, bytes) {
+    checkContent(name, bytes);
+    files.set(name, bytes);
+  }
+  for (const name of runtime) addFile(name, gitBytes(src, ['cat-file', 'blob', ids.get(name)]));
+  const build = { source: SOURCE_REPO, branch: 'main', commit,
+    commitDate: git(src, 'show', '-s', '--format=%cI', commit), builtAt: new Date().toISOString(), files: files.size };
+  validateDependencies(files);
+  addFile('index.html', Buffer.from(INDEX_HTML));
+  addFile('.nojekyll', Buffer.alloc(0));
+  addFile('build.json', Buffer.from(JSON.stringify(build, null, 2) + '\n'));
+  return files;
+}
+
+export function writeOutput(out, files) {
+  try {
+    fs.mkdirSync(out, { recursive: true });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  if (!fs.lstatSync(out).isDirectory() || fs.readdirSync(out).length) {
+    throw new Error('Output must be a new or empty directory');
+  }
+  // Claim each new directory and file exclusively. Never remove a caller's path.
+  const directories = new Set([out]);
+  function makeDirectory(dir) {
+    if (directories.has(dir)) return;
+    makeDirectory(path.dirname(dir));
+    fs.mkdirSync(dir);
+    directories.add(dir);
+  }
+  for (const [name, bytes] of files) {
+    const target = path.join(out, name);
+    makeDirectory(path.dirname(target));
+    fs.writeFileSync(target, bytes, { flag: 'wx' });
+  }
+}
+
+// Build the public tree directly from the checked bytes. No checkout, filters or "git add --all".
+export function writePublicTree(repo, files) {
+  if (git(repo, 'rev-parse', '--is-bare-repository') !== 'true') throw new Error('Expected a bare staging repository');
+  git(repo, 'read-tree', '--empty');
+  const entries = [];
+  for (const [name, bytes] of files) {
+    const id = gitBytes(repo, ['hash-object', '-w', '--stdin'], bytes).toString().trim();
+    entries.push('100644 ' + id + '\t' + name + '\0');
+  }
+  gitBytes(repo, ['update-index', '-z', '--index-info'], entries.join(''));
+  return git(repo, 'write-tree');
 }
 
 const INDEX_HTML = `<!doctype html>
@@ -109,49 +160,26 @@ const INDEX_HTML = `<!doctype html>
 `;
 
 function main() {
+  const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean' }, out: { type: 'string' } } });
+  assertCleanCheckout(ROOT);
+  git(ROOT, 'fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main');
+  const commit = git(ROOT, 'rev-parse', '--verify', 'refs/remotes/origin/main^{commit}');
+  const files = buildFiles(ROOT, commit);
+  if (values.out !== undefined) writeOutput(path.resolve(values.out), files);
+  console.log('Built ' + files.size + ' files from ' + SOURCE_REPO + '@' + commit + ':');
+  for (const name of files.keys()) console.log('  ' + name);
+  if (values['dry-run']) return;
+
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-play-'));
-  const src = path.join(tmp, 'src');
-  const out = outArg ? path.resolve(outArg) : path.join(tmp, 'out');
-  let worktree = false;
   try {
-    // A clean checkout of origin/main: a detached worktree of the fetched commit,
-    // untouched by anything in this working copy.
-    git(ROOT, 'fetch', '--quiet', 'origin', 'main');
-    const commit = git(ROOT, 'rev-parse', 'FETCH_HEAD');
-    git(ROOT, '-c', 'core.autocrlf=false', 'worktree', 'add', '--quiet', '--detach', src, commit);
-    worktree = true;
-    const commitDate = git(src, 'show', '-s', '--format=%cI', commit);
-
-    const files = collectRuntimeFiles(src);
-    fs.rmSync(out, { recursive: true, force: true });
-    for (const rel of files) {
-      fs.mkdirSync(path.dirname(path.join(out, rel)), { recursive: true });
-      fs.copyFileSync(path.join(src, rel), path.join(out, rel));
-    }
-    fs.writeFileSync(path.join(out, 'index.html'), INDEX_HTML);
-    fs.writeFileSync(path.join(out, '.nojekyll'), '');
-    const build = { source: SOURCE_REPO, branch: 'main', commit, commitDate, builtAt: new Date().toISOString(), files: files.length };
-    fs.writeFileSync(path.join(out, 'build.json'), `${JSON.stringify(build, null, 2)}\n`);
-    console.log(`Built ${files.length} files from ${SOURCE_REPO}@${commit.slice(0, 7)} (${commitDate}) in ${toPosix(out)}:`);
-    for (const rel of files) console.log(`  ${rel}`);
-    if (dryRun) {
-      console.log('Dry run: nothing pushed.');
-      return;
-    }
-
-    // Replace the public repo's main branch contents with the build.
-    const pub = path.join(tmp, 'public');
-    // Ship the bytes as they are in origin/main, whatever this machine's core.autocrlf.
-    git(tmp, '-c', 'core.autocrlf=false', 'clone', '--quiet', '--depth', '1', PUBLIC_REPO, pub);
-    git(pub, 'config', 'core.autocrlf', 'false');
-    for (const name of fs.readdirSync(pub)) if (name !== '.git') fs.rmSync(path.join(pub, name), { recursive: true, force: true });
-    fs.cpSync(out, pub, { recursive: true });
-    git(pub, 'add', '--all');
-    git(pub, 'commit', '--quiet', '-m', `Build from ${SOURCE_REPO}@${commit.slice(0, 7)}`);
-    git(pub, 'push', '--quiet', 'origin', 'HEAD:main');
-    console.log(`Pushed to ${PUBLIC_REPO}. Pages: ${PUBLIC_URL} (live once the Pages build finishes, usually under a minute).`);
+    git(tmp, 'init', '--quiet', '--bare');
+    git(tmp, 'fetch', '--quiet', '--depth=1', PUBLIC_REPO, 'refs/heads/main');
+    const parent = git(tmp, 'rev-parse', 'FETCH_HEAD^{commit}');
+    const tree = writePublicTree(tmp, files);
+    const next = git(tmp, 'commit-tree', tree, '-p', parent, '-m', 'Build from ' + SOURCE_REPO + '@' + commit.slice(0, 7));
+    git(tmp, 'push', '--quiet', PUBLIC_REPO, next + ':refs/heads/main');
+    console.log('Pushed to ' + PUBLIC_REPO);
   } finally {
-    if (worktree) git(ROOT, 'worktree', 'remove', '--force', src);
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
