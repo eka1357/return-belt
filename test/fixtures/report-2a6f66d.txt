@@ -1,0 +1,25 @@
+Return Belt report
+2026-12-03 12:32 | 390x844 | build 2a6f66d
+End: survived | score 17 | 1.8m
+S1#1 day | 3/3 bolts | 0* | br 2 sc 0 | 6s
+  hit 2 (2x:0 3x:0) | 0 ok 0 rej
+  taps -
+S1#2 day | 2/3 bolts | 2* | br 0 sc 1 | 9s
+  hit 4 (2x:0 3x:0) | 5 ok 0 rej
+  taps b6 b11 b16 b21 b26
+Shop1 | w 2 | none | riv -
+S2#1 day | 2/5 bolts | 1* | br 0 sc 2 | 18s
+  hit 6 (2x:0 3x:0) | 12 ok 0 rej
+  taps b2 b7 b12 b17 b22 b27 b32 b37 b42 b47 b52 b57
+Shop2 | w 4->1 | +net | riv -
+S3#1 day | 5/6 bolts | 2* | br 0 sc 2 | 18s
+  hit 10 (2x:0 3x:0) | 12 ok 0 rej
+  taps b3 b8 b13 b18 b23 b28 b33 b38 b43 b48 b53 b58
+Shop3 | w 6 | none | riv -
+S4#1 day | 4/7 bolts | 1* | br 0 sc 4 | 20s
+  hit 13 (2x:0 3x:0) | 13 ok 0 rej
+  taps b3 b8 b13 b18 b23 b28 b33 b38 b43 b48 b53 b58 b63
+Shop4 | w 10->2 | +riv@c2, mv@c4 | riv c4
+S5#1 day | 4/8 bolts | 1* | br 0 sc 5 | 17s
+  hit 14 (2x:0 3x:0) | 11 ok 0 rej
+  taps b6 b11 b16 b21 b26 b31 b36 b41 b46 b51 b56
