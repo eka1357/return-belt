@@ -17,6 +17,7 @@ const runtime = [
     .map(name => 'src/app/game/' + name + '.js'),
   ...['api', 'config', 'encounters', 'engine', 'waves'].map(name => 'src/sim/' + name + '.js'),
   ...['bank-chime', 'breach-alarm', 'double-hit', 'latch-click', 'locked-buzz', 'one-star',
+    'overtime-bass', 'overtime-groove', 'overtime-lead',
     'raider-kill', 'riveter-slam', 'scrap-thud', 'shift-complete', 'shop-buy', 'triple-hit',
     'workshop-bass', 'workshop-groove', 'workshop-lead'].map(name => 'assets/audio/' + name + '.wav'),
 ];
