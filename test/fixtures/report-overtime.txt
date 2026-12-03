@@ -1,0 +1,38 @@
+Return Belt report
+2026-12-03 17:54 | 390x844
+End: out_of_hearts | score 36 | OT 3 | 7.2m
+S1#1 day | 3/3 bolts | 3* | br 0 sc 0 | 22s
+  hit 4 (2x:0 3x:0) | 2 ok 0 rej
+  taps b5 b11
+Shop1 | w 3 | none | riv -
+S2#1 day | 4/5 bolts | 2* | br 0 sc 1 | 46s
+  hit 6 (2x:0 3x:0) | 3 ok 0 rej
+  taps b7 b15 b25
+Shop2 | w 7 | none | riv -
+S3#1 day | 5/6 bolts | 2* | br 0 sc 1 | 51s
+  hit 10 (2x:2 3x:0) | 4 ok 0 rej
+  taps b7 b16 b27 b41
+Shop3 | w 12 | none | riv -
+S4#1 day | 4/7 bolts | 1* | br 0 sc 3 | 56s
+  hit 13 (2x:3 3x:0) | 5 ok 0 rej
+  taps b6 b18 b31 b37 b43
+Shop4 | w 16 | none | riv -
+S5#1 day | 6/8 bolts | 2* | br 0 sc 2 | 61s
+  hit 14 (2x:3 3x:0) | 6 ok 0 rej
+  taps b7 b16 b28 b35 b42 b46
+Shop5 | w 22 | none | riv -
+OT1.1 day | 3 bolts | br 0 sc 0 | 22s
+  hit 6 (2x:2 3x:0) | 2 ok 0 rej
+  taps b5 b11
+Shop OT1.1 | w 25 | none | riv -
+OT1.2 day | 4 bolts | br 0 sc 1 | 46s
+  hit 9 (2x:3 3x:0) | 3 ok 0 rej
+  taps b7 b15 b25
+Shop OT1.2 | w 29 | none | riv -
+OT1.3 day | 5 bolts | br 2 sc 1 | 51s
+  hit 12 (2x:4 3x:0) | 4 ok 0 rej
+  taps b7 b16 b27 b41
+Shop OT1.3 | w 34 | none | riv -
+OT1.4 day | 2 bolts | br 1 sc 2 | 37s
+  hit 10 (2x:3 3x:0) | 3 ok 0 rej
+  taps b6 b18 b31

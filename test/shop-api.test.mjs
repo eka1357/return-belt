@@ -151,10 +151,28 @@ test('[data] both wave sets carry the same five tips, each at most 60 characters
     'Bolts near the chute get scrapped. Check the loader first.',
     'One step past the riveter, a reverse can hit twice.',
     'Line up two raiders, then one reverse hits both.',
-    'A 4-HP Brute is coming. Use everything you built.',
+    'A Brute is coming. Use everything you built.',
   ]);
   assert.deepEqual(tips('data/waves-b.json'), tips('data/waves.json'));
   for (const tip of tips('data/waves.json')) assert.ok([...tip].length <= 60, tip);
+});
+
+test('[data] no tip states a number, so every tip stays true in every Overtime lap: the lap-3 Brute has 6 HP (Codex, PR #24)', () => {
+  // Overtime replays the wave set's tips with more raider HP, a 3-beat re-arm and a
+  // 900 ms beat, so a tip that names a number (HP, beats, cells, bolts) is wrong in some lap.
+  for (const rel of ['data/waves.json', 'data/waves-b.json']) {
+    const waves = readJson(rel);
+    const n = waves.shifts.length;
+    const run = api.createRun({ shiftCount: n, overtime: true }, waves, 101);
+    for (let shiftNumber = 1; shiftNumber <= 4 * n; shiftNumber++) {
+      const { tip } = api.getShiftPreview(run, shiftNumber);
+      assert.ok(!/\d|\bHP\b/.test(tip), `${rel} shift ${shiftNumber}: "${tip}"`);
+    }
+    // Codex's case: the shop after shift 19 previews OT3.5, whose Brute has 6 HP, not 4.
+    const ot35 = api.getShiftPreview(run, 4 * n);
+    assert.equal(Math.max(...ot35.raiders), 6, rel);
+    assert.equal(ot35.tip, 'A Brute is coming. Use everything you built.');
+  }
 });
 
 // ---------- Codex's reproductions on PR #19 ----------

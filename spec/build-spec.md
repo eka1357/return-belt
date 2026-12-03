@@ -185,7 +185,9 @@ lined up.
 - **Bolts**: bolts are timed so that the obvious reverse would scrap one, which
   makes every tap a trade-off.
 - **Tips**: each shift has a one-line tip (at most 60 characters), shown in the
-  shop's next-shift preview. Both sets share the same five tips:
+  shop's next-shift preview. Overtime shows the same tips, so a tip never
+  states a number (HP, beats, cells) that Overtime changes. Both sets share the
+  same five tips:
 
 | Shift | Tip |
 | --- | --- |
@@ -193,7 +195,7 @@ lined up.
 | 2 | Bolts near the chute get scrapped. Check the loader first. |
 | 3 | One step past the riveter, a reverse can hit twice. |
 | 4 | Line up two raiders, then one reverse hits both. |
-| 5 | A 4-HP Brute is coming. Use everything you built. |
+| 5 | A Brute is coming. Use everything you built. |
 
 ### 3.2 Par and stars
 

@@ -71,7 +71,7 @@
     {
       "id": "shift-5",
       "note": "Five mixed raiders, the Brute last but one (beat 38), eight bolts. A second riveter on cell 4 or 5 saves a tap here that cells 1 and 2 cannot.",
-      "tip": "A 4-HP Brute is coming. Use everything you built.",
+      "tip": "A Brute is coming. Use everything you built.",
       "parBolts": 8,
       "entries": [
         { "beat": 3, "type": "raider", "hp": 2 },

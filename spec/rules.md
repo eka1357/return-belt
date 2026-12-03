@@ -265,11 +265,14 @@ Both sets carry the same five tips:
 2. "Bolts near the chute get scrapped. Check the loader first."
 3. "One step past the riveter, a reverse can hit twice."
 4. "Line up two raiders, then one reverse hits both."
-5. "A 4-HP Brute is coming. Use everything you built."
+5. "A Brute is coming. Use everything you built."
+A tip states no number: Overtime replays the same tips with more raider HP, a
+longer re-arm and a shorter beat, so a number in a tip would be wrong in some lap
+(Codex, PR #24: shift 5 promised a 4-HP Brute that has 5 or 6 HP in Overtime).
 `validateWaves` requires the tip by default. `createRun` passes
 `{ requireTip: false }`, so a run (and the solver's setup shift) may use
 synthetic shifts without one; a tip that is present is always checked.
-[`[data] both wave sets carry the same five tips, each at most 60 characters`, `[data] every shift needs a tip of at most 60 characters; createRun alone accepts a shift without one`, `[data] a tip with a line break is refused by validateWaves and createRun (Codex, PR #19)`, `[data] shift 3's tip says "can hit twice": a Scrapper one step past the riveter dies on the first return hit, a Plated takes two (Codex, PR #19)`]
+[`[data] both wave sets carry the same five tips, each at most 60 characters`, `[data] every shift needs a tip of at most 60 characters; createRun alone accepts a shift without one`, `[data] a tip with a line break is refused by validateWaves and createRun (Codex, PR #19)`, `[data] no tip states a number, so every tip stays true in every Overtime lap: the lap-3 Brute has 6 HP (Codex, PR #24)`, `[data] shift 3's tip says "can hit twice": a Scrapper one step past the riveter dies on the first return hit, a Plated takes two (Codex, PR #19)`]
 The solver checks (par, bots, defenders, variants) run under `npm run test:full`;
 `npm test` checks the shifts' validity, threats and economy.
 [`[data] data/waves.json holds the five shifts: valid, accepted by createRun, threats as in the design brief`, `[data] data/waves.json: parBolts is the solver's par; par has no breach; no bot reaches par on shifts 2 to 5, where par needs a tap; "after riveter" reaches par on shift 1`, `[data] data/waves.json: par buys all three defenders by the shop after shift 4, and 60% of par buys one`, `[data] the second riveter and the chute net each change par on some shift, and no riveter cell is best on every shift`, `[data] each shift in data/waves-b.json is a second variant of the same shift in data/waves.json: same raiders and bolts, different beats, the same par with no defender, with the chute net and with the second riveter on each cell`]
