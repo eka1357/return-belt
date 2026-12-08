@@ -168,8 +168,8 @@ body {
 
 .title-tagline p {
   margin: 0;
-  font-size: clamp(19px, 2.5dvh, 21px);
-  line-height: 1.22;
+  font-size: clamp(19px, 2.4dvh, 21px);
+  line-height: 1.16;
   font-weight: 900;
   letter-spacing: 0.2px;
 }
@@ -194,7 +194,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(8px, 1.3dvh, 12px);
+  gap: clamp(6px, 1dvh, 10px);
 }
 
 .btn-brass-hero {
@@ -273,6 +273,112 @@ body {
 .play-tri {
   font-size: clamp(24px, 3.4dvh, 28px);
   line-height: 1;
+}
+
+/* Primary TODAY'S SHIFT hero CTA on title screen */
+.btn-daily-hero {
+  height: clamp(58px, 8.6dvh, 72px);
+  padding: 6px 14px 5px;
+  flex-direction: column;
+  gap: 2px;
+  font-size: clamp(20px, 3dvh, 24px);
+  letter-spacing: 1.6px;
+}
+
+.btn-daily-hero .daily-btn-row {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.btn-daily-hero .play-tri {
+  font-size: clamp(17px, 2.5dvh, 21px);
+}
+
+.btn-daily-hero .daily-btn-meta {
+  position: relative;
+  z-index: 2;
+  font-size: 12px;
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  color: rgba(14, 19, 29, 0.82);
+  white-space: nowrap;
+}
+
+.btn-daily-hero.is-completed {
+  background: var(--teal);
+  box-shadow: 0 7px 0 var(--teal-lip), 0 7px 0 4px var(--ink);
+}
+
+.btn-daily-hero.is-completed::before {
+  background: var(--teal-hi);
+}
+
+.btn-daily-hero.is-completed:active {
+  transform: translateY(4px);
+  box-shadow: 0 3px 0 var(--teal-lip), 0 3px 0 4px var(--ink);
+}
+
+.btn-daily-hero.is-loading {
+  font-size: clamp(18px, 2.8dvh, 22px);
+  letter-spacing: 1.2px;
+}
+
+.btn-daily-hero.is-loading .daily-btn-meta {
+  display: none;
+}
+
+/* Secondary Full 5-Shift Run CTA on title screen */
+.title-full-run-btn {
+  position: relative;
+  overflow: hidden;
+  width: min(100%, 332px);
+  height: clamp(40px, 6dvh, 46px);
+  border-radius: 14px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: clamp(15px, 2.2dvh, 17px);
+  letter-spacing: 0.7px;
+  white-space: nowrap;
+}
+
+.title-full-run-btn .play-progress-fill {
+  background: var(--teal);
+}
+
+.title-full-run-btn.is-loading {
+  cursor: progress;
+}
+
+.title-full-run-btn.is-loading .play-progress-fill {
+  opacity: 0.45;
+}
+
+.title-full-run-btn.is-loading .full-run-chip {
+  display: none;
+}
+
+.full-run-chip {
+  position: relative;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--slate-deep);
+  border: 1.8px solid var(--panel-border);
+  color: var(--bone-muted);
+  font-size: 12px;
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: 0.5px;
 }
 
 .sound-toggle-btn {
@@ -619,6 +725,15 @@ body {
 
 .shift-pill.is-overtime .shift-progress-fill {
   background: linear-gradient(90deg, var(--ember) 0%, var(--brass-hi) 100%);
+}
+
+.shift-pill.is-daily {
+  border-color: var(--brass);
+  background: linear-gradient(180deg, #2c2a26 0%, #202636 100%);
+}
+
+.shift-pill.is-daily .shift-pill-label {
+  color: var(--brass-hi);
 }
 
 .shift-progress-track {
@@ -2192,4 +2307,105 @@ body {
   font-weight: 700;
   color: var(--bone);
   text-align: center;
+}
+
+/* ==================== DAILY SHIFT RESULT CARD ==================== */
+.daily-end-safe {
+  padding: calc(var(--safe-top) + 8px) 14px calc(var(--safe-bottom) + 8px);
+}
+
+.daily-end-card {
+  padding: clamp(12px, 1.8dvh, 16px) 16px 24px;
+  gap: clamp(6px, 1dvh, 10px);
+}
+
+.daily-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.daily-day-pill,
+.daily-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 9px;
+  border: 2.2px solid var(--ink);
+  font-size: 12.5px;
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  white-space: nowrap;
+}
+
+.daily-day-pill {
+  background: var(--slate-deep);
+  color: var(--bone);
+}
+
+.daily-streak-pill {
+  background: #2d2215;
+  border-color: var(--brass);
+  color: var(--brass-hi);
+}
+
+.daily-stars-section {
+  gap: clamp(4px, 0.7dvh, 7px);
+}
+
+.daily-stars-grid {
+  padding: 2px 0 0;
+}
+
+.daily-stars-grid .star-slot .star-svg {
+  width: clamp(44px, 7.6dvh, 58px);
+  height: clamp(44px, 7.6dvh, 58px);
+}
+
+.daily-stars-grid .star-col.center .star-slot .star-svg {
+  width: clamp(50px, 8.8dvh, 66px);
+  height: clamp(50px, 8.8dvh, 66px);
+}
+
+.daily-stat-box {
+  padding: clamp(7px, 1.2dvh, 11px) 12px clamp(8px, 1.4dvh, 12px);
+  gap: clamp(4px, 0.8dvh, 7px);
+}
+
+.daily-hearts-box {
+  padding: clamp(7px, 1.2dvh, 10px) 12px;
+}
+
+.daily-tomorrow-note {
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--slate-deep);
+  border: 2px solid var(--panel-border);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 800;
+  color: var(--teal-hi);
+}
+
+.daily-end-actions {
+  gap: clamp(5px, 0.9dvh, 9px);
+  margin-top: 0;
+}
+
+.daily-end-actions .btn-brass-cta {
+  height: clamp(46px, 6.8dvh, 56px);
+  font-size: clamp(18px, 2.6dvh, 21px);
+  letter-spacing: 0.9px;
+}
+
+.daily-title-btn {
+  height: clamp(36px, 5.4dvh, 42px);
+  font-size: clamp(14px, 2dvh, 16px);
+  letter-spacing: 0.6px;
 }
