@@ -7,12 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const PUBLIC_REPO = 'https://github.com/eka1357/return-belt-play.git';
+const PUBLIC_BASE_URL = 'https://eka1357.github.io/return-belt-play/';
 const SOURCE_REPO = 'eka1357/return-belt';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // New runtime dependencies require a reviewed change here. Discovery only checks this list.
 const runtime = [
   'game.html', 'game.css', 'data/waves.json', 'data/waves-b.json',
+  ...['apple-touch-icon.png', 'favicon-32.png', 'favicon.svg', 'og-image.png']
+    .map(name => 'assets/share/' + name),
   ...['audio', 'main', 'playtest-log', 'records', 'stage-renderer', 'svg-art']
     .map(name => 'src/app/game/' + name + '.js'),
   ...['api', 'config', 'encounters', 'engine', 'waves'].map(name => 'src/sim/' + name + '.js'),
@@ -65,7 +68,14 @@ function validateDependencies(files) {
       visit(target);
     }
     if (name.endsWith('.html')) {
-      for (const m of text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/\b(?:src|href)\s*=\s*(['"])(.*?)\1/gi)) need(m[2]);
+      const html = text.replace(/<!--[\s\S]*?-->/g, '');
+      for (const m of html.matchAll(/\b(?:src|href)\s*=\s*(['"])(.*?)\1/gi)) need(m[2]);
+      for (const m of html.matchAll(/\bcontent\s*=\s*(['"])(.*?)\1/gi)) {
+        if (m[2].startsWith(PUBLIC_BASE_URL)) {
+          const rel = m[2].slice(PUBLIC_BASE_URL.length);
+          if (rel) need(rel);
+        }
+      }
     } else if (name.endsWith('.css')) {
       const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
       for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)|@import\s+['"]([^'"]+)['"]/gi)) need(m[1] ?? m[2]);
@@ -151,6 +161,41 @@ const INDEX_HTML = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Return Belt</title>
+    <meta
+      name="description"
+      content="Reverse the belt. Hit the raiders. Save the bolts. A one-button conveyor-belt arcade game."
+    />
+    <meta name="theme-color" content="#1a2130" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Return Belt" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Return Belt" />
+    <meta property="og:title" content="Return Belt" />
+    <meta
+      property="og:description"
+      content="Reverse the belt. Hit the raiders. Save the bolts. Tap on the beat to slam raiders under the riveter without scrapping your bolts."
+    />
+    <meta property="og:url" content="https://eka1357.github.io/return-belt-play/" />
+    <meta property="og:image" content="https://eka1357.github.io/return-belt-play/assets/share/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Return Belt — Reverse the belt, slam raiders under the overhead riveter, and save cargo bolts."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Return Belt" />
+    <meta name="twitter:description" content="Reverse the belt. Hit the raiders. Save the bolts." />
+    <meta name="twitter:image" content="https://eka1357.github.io/return-belt-play/assets/share/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Return Belt — Reverse the belt, slam raiders under the overhead riveter, and save cargo bolts."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/share/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./assets/share/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/share/apple-touch-icon.png" />
     <meta http-equiv="refresh" content="0; url=./game.html" />
     <script>location.replace('./game.html' + location.search + location.hash);</script>
   </head>
