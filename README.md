@@ -1,43 +1,61 @@
-# Return Belt (reference repo)
+# Return Belt
 
-Return Belt is a one-button tower defense for the Meta Horizon Creator Competition: Game Build. The playable entry is built by hand in Meta Horizon Studio. This repo is the **reference** for that build:
+**A one-button conveyor tower defense. Reverse the belt to smash raiders, without dumping your own bolts into the scrap.**
 
-- `src/sim/`: deterministic rules engine, encounters (wave data) and baseline bots used by the solver
-- `src/app/`, `index.html`, `styles.css`: browser playtest harness (portrait, phone-first)
-- `test/`: automated tests (`node:test`, no dependencies)
-- `scripts/verify.mjs`: prints the fixture matrix, the exhaustive schedule check and every encounter against the baseline bots
-- `server.mjs`: tiny static server for phone playtests
-- `spec/design.md`: the design brief. `spec/rules.md` (to come) is the rules contract.
-- `PLAYTEST_SHEET.md`: playtest procedure and sheet
+![Return Belt gameplay](qa/share/return-belt-gameplay.gif)
 
-Read [AGENTS.md](AGENTS.md) before changing anything. It is binding for every agent.
+**Play it**
+- On Reddit (daily mode with leaderboard): [r/ReturnBeltGame](https://www.reddit.com/r/ReturnBeltGame/comments/1yg3x0t/return_belt_todays_shift_day_1/)
+- In the browser (original version): [eka1357.github.io/return-belt-play](https://eka1357.github.io/return-belt-play/game.html)
 
-## Requirements
+## How it plays
 
-Node.js 20 or newer. No `npm install` needed: there are no dependencies.
+Raiders and the bolts that pay for your defenses ride the same seven-cell belt toward your workshop. You have one control: **REVERSE**.
 
-## Run the tests
+A tap runs the belt backward for 2 beats, then it needs 2 beats to rearm. Reversing drags raiders back under the riveter for another hit. It also drags your bolts toward the scrap chute. Every tap is a trade-off.
+
+- Raiders have 2 to 4 HP. One that reaches the door costs a heart.
+- Bolts that reach the door are banked. Bolts pushed off the left end are scrapped.
+- Reverse when a raider is one cell past the riveter and it gets hit twice: the **DOUBLE HIT**.
+
+**Today's Shift.** One shift per day, the same for every player, played once. Ten hand-built shifts rotate. Your streak is kept on the device, and on Reddit your first result each day goes on the leaderboard (bolts, then hearts left, then fewest beats).
+
+**Full run.** Five escalating shifts with a shop between them: a chute net that saves scrapped bolts, a second riveter you place and can move, and door plates for extra hearts. Add `?overtime=1` to the URL for Overtime, a harder lap with tougher raiders and a faster beat.
+
+**Stars.** Every shift has a par set by a solver, and every par is reachable without losing a heart. One star for no breach, two for par minus 2, three for par.
+
+## How it's built
+
+The rules live in a small deterministic engine with no dependencies, separate from the renderer. The same inputs always give the same result, so runs can be replayed, tested and solved.
+
+| Path | What it is |
+|---|---|
+| `src/sim/` | Rules engine, wave loading, encounter data and baseline bots |
+| `tools/solver.mjs` | Exhaustive solver that sets par and checks every shift is fair |
+| `data/waves.json`, `data/waves-b.json` | The shifts, validated by `waves.schema.json` |
+| `game.html`, `game.css`, `src/app/game/` | The game: SVG renderer, audio, records and daily mode |
+| `scripts/verify.mjs` | Checks every shift against par and against simple bots |
+| `scripts/replay-report.mjs` | Replays a recorded run and reports what happened |
+| `scripts/publish-play.mjs` | Publishes the public browser build from an allowlist of files |
+| `spec/` | Design brief, rules contract and build spec |
+| `test/` | Tests for the engine, waves, shop, Overtime and tools (`node:test`) |
+
+The design bar for the solver: on shifts 2 to 5, no simple strategy (never tap, tap whenever ready, fixed rhythms, tap right after a raider passes) reaches par. You have to read the belt.
+
+The Reddit version is a [Devvit Web](https://developers.reddit.com/) app that wraps this game and stores each player's first daily result in Redis.
+
+## Run it locally
+
+Node.js 20 or newer. There are no dependencies, so there is nothing to install.
 
 ```sh
-npm test          # rules engine tests + server hardening test
-npm run verify    # solver / verifier report (exits non-zero on failure)
+npm start          # serves on http://localhost:4173, open /game.html
+npm test           # engine, waves and tools tests
+npm run verify     # solver and fairness report, exits non-zero on failure
 ```
 
-## Phone playtest server
+`npm start` also prints a LAN URL, so you can play on a phone on the same Wi-Fi.
 
-```sh
-npm start         # serves the repo on 0.0.0.0:4173 (override with PORT=xxxx)
-```
+## Credits
 
-The server prints a local URL and one LAN URL per network interface, plus a blind shuffled playtest link (`/?mode=playtest&seed=101`). Put the phone on the same Wi-Fi and open the LAN URL. Windows may ask to allow Node through the firewall on private networks. Any path segment that starts with `.` (for example `/.git/config`) is answered with 403.
-
-## Who writes where
-
-From [AGENTS.md](AGENTS.md). Everyone else proposes changes in a pull request comment.
-
-- `src/sim/`, `test/`, `data/`, `spec/rules.md`, `spec/horizon/` except `notes.md`: **Claude Code**
-- `tools/`: **Codex**
-- `src/app/`, `spec/horizon/notes.md`, `qa/` except `qa/horizon-log.md` and `qa/playtests/raw/`: **Antigravity**
-- `qa/horizon-log.md`, `qa/playtests/raw/`, `PLAYTEST_SHEET.md`: **Eka** (the human)
-
-Every change goes through a pull request from your own branch. Never commit to `main`. Run `npm test` before every commit.
+Designed and playtested by [Eka](https://github.com/eka1357). Built with AI coding agents (Claude Code, Codex and Antigravity) working in separate roles, with every change reviewed through a pull request.
