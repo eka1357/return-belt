@@ -179,12 +179,22 @@
             <p class="tag-teal">Save the bolts.</p>
           </div>
 
-          <!-- Hero Play CTA + Compact Shift Record -->
+          <!-- Hero Daily CTA + Secondary Full Run + Compact Shift Record -->
           <div class="title-cta-wrap">
-            <button type="button" class="btn-brass-hero" id="playBtn">
+            <button type="button" class="btn-brass-hero btn-daily-hero" id="dailyBtn">
+              <span class="play-progress-fill" id="dailyProgressFill" aria-hidden="true"></span>
+              <span class="daily-btn-row">
+                <span class="play-tri" id="dailyBtnIcon" aria-hidden="true">▶</span>
+                <span class="play-btn-label" id="dailyBtnLabel">TODAY'S SHIFT</span>
+              </span>
+              <span class="daily-btn-meta" id="dailyBtnMeta">DAY #1</span>
+            </button>
+
+            <button type="button" class="btn-slate-secondary title-full-run-btn" id="playBtn">
               <span class="play-progress-fill" id="playProgressFill" aria-hidden="true"></span>
-              <span class="play-tri" id="playBtnIcon" aria-hidden="true">▶</span>
-              <span class="play-btn-label" id="playBtnLabel">PLAY</span>
+              <span class="play-tri hidden" id="playBtnIcon" aria-hidden="true">▶</span>
+              <span class="play-btn-label" id="playBtnLabel">Play full run</span>
+              <span class="full-run-chip" id="playBtnChip">5 SHIFTS</span>
             </button>
 
             <section class="title-record-card" id="titleRecordCard" aria-label="Workshop shift record">
@@ -446,6 +456,66 @@
                 <button type="button" class="btn-slate-secondary" id="runEndNewRunBtn">NEW RUN</button>
                 <button type="button" class="btn-slate-secondary btn-copy-results" id="runEndCopyBtn">Copy results</button>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           SCREEN 6: DAILY SHIFT RESULT (Single result card for Today's Shift)
+           ================================================================= -->
+      <section class="screen screen-daily-end hidden" id="screenDailyEnd" aria-label="Today's Shift result">
+        <div class="title-bg" aria-hidden="true"></div>
+        <div class="run-end-safe daily-end-safe">
+          <div class="modal-card daily-end-card">
+            <span class="rivet tl" aria-hidden="true"></span>
+            <span class="rivet tr" aria-hidden="true"></span>
+            <span class="rivet bl" aria-hidden="true"></span>
+            <span class="rivet br" aria-hidden="true"></span>
+
+            <div class="modal-banner" id="dailyEndBanner">TODAY'S SHIFT</div>
+
+            <div class="daily-meta-row">
+              <span class="daily-day-pill" id="dailyEndDayPill">DAY #1</span>
+              <span class="daily-streak-pill" id="dailyEndStreakPill">STREAK: 1 DAY</span>
+            </div>
+
+            <div class="shift-end-stars-section daily-stars-section" id="dailyEndStarsSection">
+              <div class="stars-grid daily-stars-grid" id="dailyEndStars"></div>
+              <div class="stars-summary-row">
+                <div class="stars-summary" id="dailyEndStarsSummary">3 OF 3 STARS</div>
+              </div>
+            </div>
+
+            <div class="stat-box daily-stat-box">
+              <div class="stat-head">
+                <span class="stat-kicker">BOLTS BANKED</span>
+                <span class="par-pill" id="dailyEndParPill">PAR 5</span>
+              </div>
+              <div class="stat-cargo-row">
+                <div class="stat-cargo-left">
+                  <span id="dailyEndBoltIcon"></span>
+                  <span class="cargo-big" id="dailyEndBanked">0</span>
+                  <span class="cargo-total" id="dailyEndTotal">/ 5</span>
+                </div>
+                <span class="par-note" id="dailyEndParNote"></span>
+              </div>
+              <div class="notch-bar" id="dailyEndNotchBar"></div>
+            </div>
+
+            <div class="stat-box hearts-box daily-hearts-box">
+              <div class="hearts-box-left">
+                <span class="stat-kicker">HEARTS LEFT</span>
+                <span class="hearts-big" id="dailyEndHeartsText">3 / 3</span>
+              </div>
+              <div class="hearts-box-icons" id="dailyEndHeartsIcons"></div>
+            </div>
+
+            <p class="daily-tomorrow-note" id="dailyEndTomorrowNote">Back tomorrow for a new shift</p>
+
+            <div class="modal-actions daily-end-actions">
+              <button type="button" class="btn-brass-cta" id="dailyPlayFullRunBtn">Play full run</button>
+              <button type="button" class="btn-slate-secondary daily-title-btn" id="dailyBackTitleBtn">Title</button>
             </div>
           </div>
         </div>

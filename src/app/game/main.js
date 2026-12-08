@@ -18,7 +18,7 @@ import { cloneSnapshot } from '../../sim/engine.js';
 import { scheduleLength } from '../../sim/waves.js';
 import { gameAudio } from './audio.js';
 import { copyTextToClipboard, playtestLog } from './playtest-log.js';
-import { recordStore } from './records.js';
+import { dailyStore, getDailyChallengeInfo, recordStore } from './records.js';
 import { GameStageRenderer } from './stage-renderer.js';
 import {
   PALETTE,
@@ -44,11 +44,19 @@ const screenGameplay = document.getElementById('screenGameplay');
 const overlayShiftEnd = document.getElementById('overlayShiftEnd');
 const screenShop = document.getElementById('screenShop');
 const screenRunEnd = document.getElementById('screenRunEnd');
+const screenDailyEnd = document.getElementById('screenDailyEnd');
 const overlayError = document.getElementById('overlayError');
+
+const dailyBtn = document.getElementById('dailyBtn');
+const dailyBtnIcon = document.getElementById('dailyBtnIcon');
+const dailyBtnLabel = document.getElementById('dailyBtnLabel');
+const dailyBtnMeta = document.getElementById('dailyBtnMeta');
+const dailyProgressFill = document.getElementById('dailyProgressFill');
 
 const playBtn = document.getElementById('playBtn');
 const playBtnIcon = document.getElementById('playBtnIcon');
 const playBtnLabel = document.getElementById('playBtnLabel');
+const playBtnChip = document.getElementById('playBtnChip');
 const playProgressFill = document.getElementById('playProgressFill');
 const titleCopyLastBtn = document.getElementById('titleCopyLastBtn');
 const titleSoundBtn = document.getElementById('titleSoundBtn');
@@ -135,6 +143,24 @@ const runEndSecondaryRow = document.getElementById('runEndSecondaryRow');
 const runEndNewRunBtn = document.getElementById('runEndNewRunBtn');
 const runEndCopyBtn = document.getElementById('runEndCopyBtn');
 
+// Daily End refs
+const dailyEndBanner = document.getElementById('dailyEndBanner');
+const dailyEndDayPill = document.getElementById('dailyEndDayPill');
+const dailyEndStreakPill = document.getElementById('dailyEndStreakPill');
+const dailyEndStars = document.getElementById('dailyEndStars');
+const dailyEndStarsSummary = document.getElementById('dailyEndStarsSummary');
+const dailyEndParPill = document.getElementById('dailyEndParPill');
+const dailyEndBoltIcon = document.getElementById('dailyEndBoltIcon');
+const dailyEndBanked = document.getElementById('dailyEndBanked');
+const dailyEndTotal = document.getElementById('dailyEndTotal');
+const dailyEndParNote = document.getElementById('dailyEndParNote');
+const dailyEndNotchBar = document.getElementById('dailyEndNotchBar');
+const dailyEndHeartsText = document.getElementById('dailyEndHeartsText');
+const dailyEndHeartsIcons = document.getElementById('dailyEndHeartsIcons');
+const dailyEndTomorrowNote = document.getElementById('dailyEndTomorrowNote');
+const dailyPlayFullRunBtn = document.getElementById('dailyPlayFullRunBtn');
+const dailyBackTitleBtn = document.getElementById('dailyBackTitleBtn');
+
 // Error overlay refs
 const errorCopy = document.getElementById('errorCopy');
 const errorReloadBtn = document.getElementById('errorReloadBtn');
@@ -146,6 +172,7 @@ gameWalletIcon.innerHTML = boltIconMarkup(26);
 shopWalletIcon.innerHTML = boltIconMarkup(26);
 if (shopNextBoltIcon) shopNextBoltIcon.innerHTML = boltIconMarkup(16);
 shiftEndBoltIcon.innerHTML = boltIconMarkup(36);
+if (dailyEndBoltIcon) dailyEndBoltIcon.innerHTML = boltIconMarkup(34);
 runEndBoltIcon.innerHTML = boltIconMarkup(30);
 runEndBestBoltIcon.innerHTML = boltIconMarkup(30);
 titleRecordStarIcon.innerHTML = miniStarSvgMarkup(true, 16);
@@ -159,10 +186,19 @@ const wavesReadyPromise = new Promise((resolve) => {
   resolveWavesReady = resolve;
 });
 
+let resolveAllWavesReady = null;
+const allWavesReadyPromise = new Promise((resolve) => {
+  resolveAllWavesReady = resolve;
+});
+
 const uiState = {
-  screen: 'title', // 'title' | 'gameplay' | 'shift-end' | 'shop' | 'run-end'
+  screen: 'title', // 'title' | 'gameplay' | 'shift-end' | 'shop' | 'run-end' | 'daily-end'
+  mode: 'full', // 'full' | 'daily'
+  activeDaily: null,
   waveSets: [],
+  waveSetsByKey: {},
   wavesLoaded: false,
+  allWavesLoaded: false,
   wavesError: null,
   nextWaveSetIndex: 0,
   currentWaveSetKey: 'day',
@@ -185,31 +221,159 @@ const uiState = {
   slideStartAudioSec: 0,
   pendingShiftEndAtSec: null,
   starRevealQueue: [],
+  starRevealTarget: 'shift-end', // 'shift-end' | 'daily-end'
   pulseHitsByRaider: new Map(),
   pendingPlay: false,
+  pendingMode: null, // 'daily' | 'full' | null
   startingRun: false,
   startingShift: false,
   rafId: null,
 };
 
+// ==================== EXTERNAL WRAPPER HOOK (window.ReturnBelt.onDailyResult) ====================
+const existingReturnBeltApi =
+  typeof window !== 'undefined' && window.ReturnBelt && typeof window.ReturnBelt === 'object'
+    ? window.ReturnBelt
+    : {};
+let customOnDailyResult =
+  typeof existingReturnBeltApi.onDailyResult === 'function'
+    ? existingReturnBeltApi.onDailyResult
+    : null;
+const dailyResultSubscribers = new Set();
+let lastEmittedDailyResult = null;
+let dispatchingDailyResult = false;
+
+function dispatchDailyResultToHook(resultOrHandler) {
+  if (typeof resultOrHandler === 'function') {
+    dailyResultSubscribers.add(resultOrHandler);
+    return () => dailyResultSubscribers.delete(resultOrHandler);
+  }
+  if (!resultOrHandler || typeof resultOrHandler !== 'object' || dispatchingDailyResult) return;
+  dispatchingDailyResult = true;
+  try {
+    const payload = { ...resultOrHandler };
+    lastEmittedDailyResult = payload;
+    if (typeof customOnDailyResult === 'function') {
+      try {
+        customOnDailyResult(payload);
+      } catch (err) {
+        console.error('ReturnBelt.onDailyResult handler error:', err);
+      }
+    }
+    for (const fn of dailyResultSubscribers) {
+      try {
+        fn(payload);
+      } catch (err) {
+        console.error('ReturnBelt daily subscriber error:', err);
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('returnbelt:dailyresult', { detail: payload }));
+      } catch {}
+    }
+  } finally {
+    dispatchingDailyResult = false;
+  }
+}
+
+function getTodayDailyInfo() {
+  const urlOpts = readUrlOptions();
+  return getDailyChallengeInfo(urlOpts.dailyDateOverride);
+}
+
+if (typeof window !== 'undefined') {
+  const api = {
+    ...existingReturnBeltApi,
+    get onDailyResult() {
+      return dispatchDailyResultToHook;
+    },
+    set onDailyResult(fn) {
+      customOnDailyResult = typeof fn === 'function' ? fn : null;
+    },
+    subscribeDailyResult(fn) {
+      if (typeof fn === 'function') dailyResultSubscribers.add(fn);
+      return () => dailyResultSubscribers.delete(fn);
+    },
+    get lastDailyResult() {
+      return lastEmittedDailyResult
+        ? { ...lastEmittedDailyResult }
+        : dailyStore.getTodayResult(getTodayDailyInfo().date);
+    },
+    getDailyInfo() {
+      const info = getTodayDailyInfo();
+      const todayResult = dailyStore.getTodayResult(info.date);
+      return {
+        ...info,
+        playedToday: Boolean(todayResult),
+        streak: dailyStore.getActiveStreak(info.date),
+        todayResult,
+      };
+    },
+  };
+  window.ReturnBelt = api;
+}
+
+function computeLoadingPct(requireAllWaves = false) {
+  const audioProg = gameAudio.getCriticalProgress();
+  const wavesReady = requireAllWaves ? uiState.allWavesLoaded : uiState.wavesLoaded;
+  const wavesPart = wavesReady ? 5 : 0;
+  const audioPart = Math.round(audioProg.pct * 0.95);
+  return wavesReady && audioProg.ready ? 100 : Math.min(99, wavesPart + audioPart);
+}
+
 function updatePlayButtonUi() {
-  if (!playBtn || !playBtnLabel) return;
-  const loading = uiState.pendingPlay || uiState.startingRun;
-  playBtn.classList.toggle('is-loading', loading);
-  if (loading) {
-    const audioProg = gameAudio.getCriticalProgress();
-    const wavesPart = uiState.wavesLoaded ? 5 : 0;
-    const audioPart = Math.round(audioProg.pct * 0.95);
-    const pct = uiState.wavesLoaded && audioProg.ready ? 100 : Math.min(99, wavesPart + audioPart);
-    playBtn.setAttribute('aria-busy', 'true');
-    if (playBtnIcon) playBtnIcon.classList.add('hidden');
-    playBtnLabel.textContent = pct > 0 ? `LOADING… ${pct}%` : 'LOADING…';
-    if (playProgressFill) playProgressFill.style.width = `${pct}%`;
-  } else {
-    playBtn.removeAttribute('aria-busy');
-    if (playBtnIcon) playBtnIcon.classList.remove('hidden');
-    playBtnLabel.textContent = 'PLAY';
-    if (playProgressFill) playProgressFill.style.width = '0%';
+  const loadingDaily = (uiState.pendingPlay || uiState.startingRun) && uiState.pendingMode === 'daily';
+  const loadingFull = (uiState.pendingPlay || uiState.startingRun) && uiState.pendingMode === 'full';
+
+  if (dailyBtn && dailyBtnLabel) {
+    const today = getTodayDailyInfo();
+    const todayResult = dailyStore.getTodayResult(today.date);
+    const activeStreak = dailyStore.getActiveStreak(today.date);
+    dailyBtn.classList.toggle('is-loading', loadingDaily);
+    dailyBtn.classList.toggle('is-completed', !loadingDaily && Boolean(todayResult));
+
+    if (loadingDaily) {
+      const pct = computeLoadingPct(true);
+      dailyBtn.setAttribute('aria-busy', 'true');
+      if (dailyBtnIcon) dailyBtnIcon.classList.add('hidden');
+      dailyBtnLabel.textContent = pct > 0 ? `LOADING… ${pct}%` : 'LOADING…';
+      if (dailyProgressFill) dailyProgressFill.style.width = `${pct}%`;
+    } else {
+      dailyBtn.removeAttribute('aria-busy');
+      if (dailyBtnIcon) {
+        dailyBtnIcon.classList.remove('hidden');
+        dailyBtnIcon.textContent = todayResult ? '✓' : '▶';
+      }
+      dailyBtnLabel.textContent = "TODAY'S SHIFT";
+      if (dailyBtnMeta) {
+        if (todayResult) {
+          dailyBtnMeta.textContent = `DAY #${today.dayNumber} DONE · ${todayResult.bolts} BOLTS · VIEW RESULT`;
+        } else if (activeStreak > 0) {
+          dailyBtnMeta.textContent = `DAY #${today.dayNumber} · ${activeStreak}-DAY STREAK`;
+        } else {
+          dailyBtnMeta.textContent = `DAY #${today.dayNumber} · 1 SHIFT`;
+        }
+      }
+      if (dailyProgressFill) dailyProgressFill.style.width = '0%';
+    }
+  }
+
+  if (playBtn && playBtnLabel) {
+    playBtn.classList.toggle('is-loading', loadingFull);
+    if (loadingFull) {
+      const pct = computeLoadingPct(false);
+      playBtn.setAttribute('aria-busy', 'true');
+      if (playBtnIcon) playBtnIcon.classList.add('hidden');
+      playBtnLabel.textContent = pct > 0 ? `LOADING… ${pct}%` : 'LOADING…';
+      if (playProgressFill) playProgressFill.style.width = `${pct}%`;
+    } else {
+      playBtn.removeAttribute('aria-busy');
+      if (playBtnIcon) playBtnIcon.classList.add('hidden');
+      playBtnLabel.textContent = 'Play full run';
+      if (playBtnChip) playBtnChip.textContent = '5 SHIFTS';
+      if (playProgressFill) playProgressFill.style.width = '0%';
+    }
   }
 }
 
@@ -287,6 +451,7 @@ function readUrlOptions() {
   const beatParam = Number(params.get('beatMs'));
   const otBeatParam = Number(params.get('overtimeBeatMs'));
   const paceParam = params.get('pace');
+  const dailyDateParam = params.get('dailyDate');
   return {
     wavesUrl,
     hasCustomWavesUrl,
@@ -294,6 +459,7 @@ function readUrlOptions() {
     beatMsOverride: Number.isFinite(beatParam) && beatParam >= 150 ? beatParam : null,
     overtimeBeatMsOverride: Number.isFinite(otBeatParam) && otBeatParam >= 150 ? otBeatParam : null,
     fastPace: paceParam === 'fast',
+    dailyDateOverride: dailyDateParam && /^\d{4}-\d{2}-\d{2}$/.test(dailyDateParam) ? dailyDateParam : null,
     seed: Number(params.get('seed')) || 101,
   };
 }
@@ -312,6 +478,7 @@ function setScreen(name) {
   overlayShiftEnd.classList.toggle('hidden', name !== 'shift-end');
   screenShop.classList.toggle('hidden', name !== 'shop');
   screenRunEnd.classList.toggle('hidden', name !== 'run-end');
+  if (screenDailyEnd) screenDailyEnd.classList.toggle('hidden', name !== 'daily-end');
 }
 
 function renderHearts(container, hearts, capacity, { size = 24, crackedIndex = -1 } = {}) {
@@ -390,6 +557,8 @@ function startNewRun({ anchorSec = null, freshStart = false } = {}) {
   const urlOpts = readUrlOptions();
   const activeSet = uiState.waveSets[uiState.nextWaveSetIndex % uiState.waveSets.length];
   uiState.nextWaveSetIndex += 1;
+  uiState.mode = 'full';
+  uiState.activeDaily = null;
   uiState.currentWaveSetKey = activeSet.key;
   const config = buildConfigForWaves(activeSet.waves, urlOpts);
   uiState.run = createRun(config, activeSet.waves, urlOpts.seed);
@@ -401,6 +570,69 @@ function startNewRun({ anchorSec = null, freshStart = false } = {}) {
   beginShiftPresentation({ anchorSec, alignFirstBeatToAnchor: freshStart });
 }
 
+function selectDailyWaveShift(dailyInfo) {
+  const preferredWaves = uiState.waveSetsByKey[dailyInfo.setKey];
+  if (preferredWaves && preferredWaves.shifts[dailyInfo.shiftIndex]) {
+    return {
+      waveSet: dailyInfo.setKey,
+      shiftIndex: dailyInfo.shiftIndex,
+      shift: preferredWaves.shifts[dailyInfo.shiftIndex],
+    };
+  }
+  const fallbackSet = uiState.waveSets[0];
+  if (!fallbackSet || !fallbackSet.waves?.shifts?.length) return null;
+  const idx = dailyInfo.cycleIndex % fallbackSet.waves.shifts.length;
+  return {
+    waveSet: fallbackSet.key,
+    shiftIndex: idx,
+    shift: fallbackSet.waves.shifts[idx],
+  };
+}
+
+function startDailyShift({ anchorSec = null, freshStart = false } = {}) {
+  clearScheduledUi();
+  const dailyInfo = getTodayDailyInfo();
+  const existing = dailyStore.getTodayResult(dailyInfo.date);
+  if (existing) {
+    showDailyResultScreen(existing, { animateStars: false });
+    return;
+  }
+  const picked = selectDailyWaveShift(dailyInfo);
+  if (!picked) return;
+
+  const urlOpts = readUrlOptions();
+  const dailyWaves = { version: 1, shifts: [picked.shift] };
+  const dailyConfig = {
+    shiftCount: 1,
+    shopAfterShifts: [],
+    overtime: false,
+  };
+  if (urlOpts.beatMsOverride) {
+    dailyConfig.beatMs = Math.round(urlOpts.beatMsOverride);
+  } else if (urlOpts.fastPace) {
+    dailyConfig.beatMs = 900;
+  }
+
+  uiState.mode = 'daily';
+  uiState.currentWaveSetKey = picked.waveSet;
+  uiState.activeDaily = {
+    ...dailyInfo,
+    waveSet: picked.waveSet,
+    shiftIndex: picked.shiftIndex,
+    shiftNumber: picked.shiftIndex + 1,
+    shiftId: picked.shift.id,
+    totalBolts: picked.shift.entries.filter((e) => e.type === 'bolt').length,
+    parBolts: picked.shift.parBolts ?? null,
+  };
+  uiState.run = createRun(dailyConfig, dailyWaves, dailyInfo.seed);
+  uiState.beatMs = uiState.run.config.beatMs;
+  uiState.shift1HintDismissed = false;
+  uiState.placingRiveter = false;
+  uiState.movingRiveter = false;
+  playtestLog.startRun({ setKey: picked.waveSet });
+  beginShiftPresentation({ anchorSec, alignFirstBeatToAnchor: freshStart });
+}
+
 function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = false } = {}) {
   clearScheduledUi();
   const run = uiState.run;
@@ -409,6 +641,7 @@ function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = fal
 
   uiState.beatMs = shiftInfo.beatMs;
   phoneShell.setAttribute('data-overtime', shiftInfo.overtime ? 'true' : 'false');
+  phoneShell.setAttribute('data-mode', uiState.mode);
 
   // Preload Overtime 133⅓ BPM stems in the background during Shift 5 so Overtime starts instantly.
   if (run.config.overtime && !shiftInfo.overtime && shiftInfo.shiftNumber === run.config.shiftCount) {
@@ -417,16 +650,19 @@ function beginShiftPresentation({ anchorSec = null, alignFirstBeatToAnchor = fal
 
   renderLeverSegments(run.config.reverseBeats, shiftInfo.rearmBeats, shiftInfo.overtime);
 
+  const effectiveShiftNumber =
+    uiState.mode === 'daily' && uiState.activeDaily ? uiState.activeDaily.shiftNumber : run.shiftNumber;
+
   playtestLog.startShiftAttempt({
     setKey: uiState.currentWaveSetKey,
-    shiftNumber: run.shiftNumber,
+    shiftNumber: effectiveShiftNumber,
     overtime: shiftInfo.overtime,
     lap: shiftInfo.lap,
     waveShiftNumber: shiftInfo.waveShiftNumber,
   });
 
   // Unmute bass from shift 3 and lead from shift 5, staying in phase with groove (or keep all 3 active in Overtime).
-  gameAudio.setShiftMusicLayer(run.shiftNumber);
+  gameAudio.setShiftMusicLayer(effectiveShiftNumber);
 
   stageRenderer.configureDefenders({
     riveterCells: s.config.riveterCells,
@@ -472,17 +708,23 @@ function updateGameplayHud({ crackHeartIndex = -1, popWallet = false } = {}) {
   const shiftInfo = getShiftInfo(run);
   const shiftWave = run.waves.shifts[shiftInfo.waveShiftNumber - 1];
 
+  const isDaily = uiState.mode === 'daily' && Boolean(uiState.activeDaily);
   if (gameTopBar) gameTopBar.classList.toggle('is-overtime', shiftInfo.overtime);
-  if (gameShiftPill) gameShiftPill.classList.toggle('is-overtime', shiftInfo.overtime);
+  if (gameShiftPill) {
+    gameShiftPill.classList.toggle('is-overtime', shiftInfo.overtime);
+    gameShiftPill.classList.toggle('is-daily', isDaily);
+  }
 
   renderHearts(gameHeartsPill, run.hearts, run.heartCapacity, {
     size: shiftInfo.overtime ? 21 : 24,
     crackedIndex: crackHeartIndex,
   });
 
-  shiftPillLabel.textContent = shiftInfo.overtime
-    ? `OVERTIME · LAP ${shiftInfo.lap}`
-    : `SHIFT ${run.shiftNumber} / ${run.config.shiftCount}`;
+  shiftPillLabel.textContent = isDaily
+    ? `DAILY · DAY #${uiState.activeDaily.dayNumber}`
+    : shiftInfo.overtime
+      ? `OVERTIME · LAP ${shiftInfo.lap}`
+      : `SHIFT ${run.shiftNumber} / ${run.config.shiftCount}`;
 
   // Shift progress bar: stays full after all entries drop; show urgent "N LEFT" only when <= 5 beats left; hide when finished.
   const allDropped = s.scheduledLoads.every((l) => l.loaded || l.expiredAtCap);
@@ -887,6 +1129,7 @@ function showShiftEndModal() {
   shiftEndNewBest.classList.remove('is-pop');
 
   const nowSec = gameAudio.getClockSec();
+  uiState.starRevealTarget = 'shift-end';
   uiState.starRevealQueue = [];
   for (let i = 0; i < reqs.length; i++) {
     if (!reqs[i].earned) continue;
@@ -1652,10 +1895,197 @@ function showRunEndScreen({ endedEarly = false } = {}) {
   setScreen('run-end');
 }
 
+// ==================== DAILY SHIFT RESULT CARD ====================
+function completeDailyShiftAndShowResult() {
+  clearScheduledUi();
+  const run = uiState.run;
+  const daily = uiState.activeDaily;
+  if (!run || !daily) {
+    setScreen('title');
+    return;
+  }
+  const summary = evaluateShift(run);
+  const shiftInfo = getShiftInfo(run, summary.shiftNumber);
+  const starRes = evaluateStars(summary, shiftInfo.parBolts);
+  const survived = summary.heartsAfter > 0 && run.result !== 'out_of_hearts';
+
+  playtestLog.finishRun({
+    reason: survived ? 'survived' : 'out_of_hearts',
+    score: starRes.banked,
+    overtimeSurvived: 0,
+    playedOvertime: false,
+  });
+  renderTitleCopyLastRun();
+
+  const rawResult = {
+    date: daily.date,
+    dayNumber: daily.dayNumber,
+    shiftId: summary.shiftId || daily.shiftId,
+    waveSet: daily.waveSet,
+    shiftNumber: daily.shiftNumber,
+    bolts: starRes.banked,
+    score: starRes.banked,
+    totalBolts: daily.totalBolts,
+    parBolts: starRes.parBolts,
+    stars: starRes.stars,
+    hearts: summary.heartsAfter,
+    maxHearts: run.heartCapacity,
+    breaches: summary.breaches,
+    scraps: summary.scraps,
+    survived,
+    beats: summary.beats,
+  };
+
+  const { recorded, result } = dailyStore.recordDailyResult(rawResult);
+  const finalResult = result || { ...rawResult, streak: 1 };
+
+  if (survived) gameAudio.playShiftEnd();
+  else gameAudio.playRunEnd(false);
+
+  updatePlayButtonUi();
+  showDailyResultScreen(finalResult, { animateStars: true });
+
+  if (recorded) {
+    dispatchDailyResultToHook(finalResult);
+  }
+}
+
+function showDailyResultScreen(result, { animateStars = false } = {}) {
+  clearScheduledUi();
+  if (!screenDailyEnd || !result) return;
+
+  const hasPar = result.parBolts !== null && result.parBolts !== undefined;
+  const twoStarBolts = hasPar ? Math.max(0, result.parBolts - 2) : null;
+  const threeStarBolts = hasPar ? result.parBolts : null;
+  const noBreach = result.breaches === 0 && result.survived;
+
+  if (dailyEndBanner) {
+    dailyEndBanner.textContent = result.survived ? "TODAY'S SHIFT COMPLETE" : 'OUT OF HEARTS';
+    dailyEndBanner.classList.toggle('banner-ember', !result.survived);
+    dailyEndBanner.classList.remove('banner-overtime');
+  }
+
+  if (dailyEndDayPill) {
+    dailyEndDayPill.textContent = `DAY #${result.dayNumber}`;
+  }
+  if (dailyEndStreakPill) {
+    const unit = result.streak === 1 ? 'DAY' : 'DAYS';
+    dailyEndStreakPill.textContent = `STREAK: ${result.streak} ${unit}`;
+  }
+
+  const reqs = [
+    {
+      label: noBreach ? 'No breach' : 'BREACHED',
+      breached: !noBreach,
+      earned: result.stars >= 1,
+      center: false,
+      size: 56,
+    },
+    {
+      label: twoStarBolts !== null ? `Bank ${twoStarBolts}` : 'No par',
+      breached: false,
+      earned: result.stars >= 2,
+      center: true,
+      size: 64,
+    },
+    {
+      label: threeStarBolts !== null ? `Bank ${threeStarBolts} (par)` : 'No par',
+      breached: false,
+      earned: result.stars >= 3,
+      center: false,
+      size: 56,
+    },
+  ];
+
+  if (dailyEndStars) {
+    dailyEndStars.innerHTML = reqs
+      .map((r, idx) => {
+        const showLitNow = !animateStars && r.earned;
+        const reqClass = r.breached ? ' breached' : showLitNow ? '' : ' muted';
+        return `<div class="star-col${r.center ? ' center' : ''}" data-star-col="${idx}">
+          <span class="star-slot" data-star-slot="${idx}">${starSvgMarkup(showLitNow, r.size)}</span>
+          <span class="star-req${reqClass}" data-star-req="${idx}">${r.label}</span>
+        </div>`;
+      })
+      .join('');
+  }
+
+  if (animateStars) {
+    const nowSec = gameAudio.getClockSec();
+    uiState.starRevealTarget = 'daily-end';
+    uiState.starRevealQueue = [];
+    for (let i = 0; i < reqs.length; i++) {
+      if (!reqs[i].earned) continue;
+      uiState.starRevealQueue.push({
+        index: i,
+        size: reqs[i].size,
+        atSec: nowSec + STAR_REVEAL_START_SEC + uiState.starRevealQueue.length * STAR_REVEAL_STEP_SEC,
+        showNewBest: false,
+      });
+    }
+  }
+
+  if (dailyEndStarsSummary) {
+    dailyEndStarsSummary.textContent = noBreach
+      ? `${result.stars} OF 3 STARS`
+      : '0 OF 3 STARS · A RAIDER GOT THROUGH';
+  }
+
+  if (dailyEndParPill) {
+    if (hasPar) {
+      dailyEndParPill.classList.remove('hidden');
+      dailyEndParPill.textContent = `PAR ${result.parBolts}`;
+    } else {
+      dailyEndParPill.classList.add('hidden');
+    }
+  }
+
+  const totalBolts = Math.max(result.totalBolts || 0, result.bolts || 0, 1);
+  if (dailyEndBanked) dailyEndBanked.textContent = String(result.bolts);
+  if (dailyEndTotal) dailyEndTotal.textContent = `/ ${totalBolts}`;
+
+  if (dailyEndParNote) {
+    if (hasPar) {
+      if (result.bolts >= result.parBolts) {
+        dailyEndParNote.textContent = 'Par met!';
+        dailyEndParNote.classList.add('met');
+      } else {
+        dailyEndParNote.textContent = `${result.parBolts - result.bolts} short of Par`;
+        dailyEndParNote.classList.remove('met');
+      }
+    } else {
+      dailyEndParNote.textContent = '';
+      dailyEndParNote.classList.remove('met');
+    }
+  }
+
+  if (dailyEndNotchBar) {
+    let notchHtml = '';
+    for (let i = 1; i <= totalBolts; i++) {
+      const filled = i <= result.bolts;
+      const isParSlot = !filled && hasPar && i === result.parBolts;
+      notchHtml += `<div class="notch-slot${filled ? ' filled' : ''}${isParSlot ? ' par-target' : ''}"></div>`;
+    }
+    if (hasPar && result.parBolts > 0 && result.parBolts <= totalBolts) {
+      const pct = (result.parBolts / totalBolts) * 100;
+      notchHtml += `<div class="notch-par-line" style="left: calc(${pct.toFixed(2)}% - 2px)"></div>`;
+    }
+    dailyEndNotchBar.innerHTML = notchHtml;
+  }
+
+  if (dailyEndHeartsText) dailyEndHeartsText.textContent = `${result.hearts} / ${result.maxHearts}`;
+  if (dailyEndHeartsIcons) renderHearts(dailyEndHeartsIcons, result.hearts, result.maxHearts, { size: 28 });
+  if (dailyEndTomorrowNote) dailyEndTomorrowNote.textContent = 'Back tomorrow for a new shift';
+
+  setScreen('daily-end');
+}
+
 // ==================== MAIN ANIMATION LOOP ====================
 function revealStarAt(item) {
-  const slot = shiftEndStars.querySelector(`[data-star-slot="${item.index}"]`);
-  const req = shiftEndStars.querySelector(`[data-star-req="${item.index}"]`);
+  const container = uiState.starRevealTarget === 'daily-end' ? dailyEndStars : shiftEndStars;
+  if (!container) return;
+  const slot = container.querySelector(`[data-star-slot="${item.index}"]`);
+  const req = container.querySelector(`[data-star-req="${item.index}"]`);
   if (slot) {
     slot.innerHTML = starSvgMarkup(true, item.size);
     slot.classList.remove('is-pop');
@@ -1665,7 +2095,7 @@ function revealStarAt(item) {
   if (req) {
     req.classList.remove('muted');
   }
-  if (item.showNewBest) {
+  if (item.showNewBest && uiState.starRevealTarget === 'shift-end') {
     shiftEndNewBest.classList.remove('hidden', 'is-pop');
     void shiftEndNewBest.offsetWidth;
     shiftEndNewBest.classList.add('is-pop');
@@ -1712,7 +2142,9 @@ function animationLoop(nowMs) {
       nextBeatFill.style.width = '100%';
       if (uiState.pendingShiftEndAtSec !== null && nowSec >= uiState.pendingShiftEndAtSec) {
         uiState.pendingShiftEndAtSec = null;
-        if (run.result === 'out_of_hearts') {
+        if (uiState.mode === 'daily') {
+          completeDailyShiftAndShowResult();
+        } else if (run.result === 'out_of_hearts') {
           showRunEndScreen();
         } else {
           showShiftEndModal();
@@ -1741,8 +2173,8 @@ function animationLoop(nowMs) {
     });
   }
 
-  // Sequential star reveals on Shift End modal (driven by audio clock, one-star.wav per reveal)
-  if (uiState.screen === 'shift-end' && uiState.starRevealQueue.length > 0) {
+  // Sequential star reveals on Shift End / Daily End modal (driven by audio clock, one-star.wav per reveal)
+  if ((uiState.screen === 'shift-end' || uiState.screen === 'daily-end') && uiState.starRevealQueue.length > 0) {
     while (uiState.starRevealQueue.length > 0 && nowSec >= uiState.starRevealQueue[0].atSec) {
       const nextStar = uiState.starRevealQueue.shift();
       revealStarAt(nextStar);
@@ -1776,31 +2208,59 @@ if (titleSoundBtn) {
   });
 }
 
-playBtn.addEventListener('click', async () => {
+async function launchFromTitle(mode) {
   // Always unlock audio synchronously on tap, even before waves or audio finish loading.
   gameAudio.unlock();
   if (uiState.wavesError) return;
+
+  if (mode === 'daily') {
+    const today = getTodayDailyInfo();
+    const existing = dailyStore.getTodayResult(today.date);
+    if (existing) {
+      showDailyResultScreen(existing, { animateStars: false });
+      return;
+    }
+  }
+
   if (uiState.pendingPlay || uiState.startingRun) {
     updatePlayButtonUi();
     return;
   }
+
   uiState.pendingPlay = true;
+  uiState.pendingMode = mode;
   uiState.startingRun = true;
   updatePlayButtonUi();
   try {
+    const waveWait = mode === 'daily' ? allWavesReadyPromise : wavesReadyPromise;
     const [, musicInfo] = await Promise.all([
-      wavesReadyPromise,
+      waveWait,
       gameAudio.ensureMusicStarted(1),
     ]);
     if (uiState.waveSets.length === 0) return;
-    startNewRun(musicInfo);
+    if (mode === 'daily') {
+      startDailyShift(musicInfo);
+    } else {
+      startNewRun(musicInfo);
+    }
   } catch {
     // Fatal wave load errors are shown by boot() via overlayError.
   } finally {
     uiState.pendingPlay = false;
+    uiState.pendingMode = null;
     uiState.startingRun = false;
     updatePlayButtonUi();
   }
+}
+
+if (dailyBtn) {
+  dailyBtn.addEventListener('click', () => {
+    launchFromTitle('daily');
+  });
+}
+
+playBtn.addEventListener('click', () => {
+  launchFromTitle('full');
 });
 
 reverseLeverBtn.addEventListener('pointerdown', handleReverseTap);
@@ -1886,6 +2346,35 @@ if (runEndCopyBtn) {
   });
 }
 
+if (dailyPlayFullRunBtn) {
+  dailyPlayFullRunBtn.addEventListener('click', async () => {
+    if (uiState.startingRun) return;
+    clearScheduledUi();
+    uiState.startingRun = true;
+    gameAudio.unlock();
+    try {
+      const [, musicInfo] = await Promise.all([
+        wavesReadyPromise,
+        gameAudio.ensureMusicStarted(1),
+      ]);
+      if (uiState.waveSets.length === 0) return;
+      startNewRun(musicInfo);
+    } finally {
+      uiState.startingRun = false;
+    }
+  });
+}
+
+if (dailyBackTitleBtn) {
+  dailyBackTitleBtn.addEventListener('click', () => {
+    clearScheduledUi();
+    updatePlayButtonUi();
+    renderTitleRecord();
+    renderTitleCopyLastRun();
+    setScreen('title');
+  });
+}
+
 errorReloadBtn.addEventListener('click', () => window.location.reload());
 
 async function tryLoadOptionalWaves(url) {
@@ -1904,13 +2393,17 @@ async function boot() {
   renderSoundToggle();
   renderTitleRecord();
   renderTitleCopyLastRun();
+  updatePlayButtonUi();
   playtestLog.loadBuildHash();
   setScreen('title');
   uiState.rafId = requestAnimationFrame(animationLoop);
 
   const urlOpts = readUrlOptions();
-  // Queue primary waves first so it isn't blocked behind audio sockets on mobile connections.
+  // Queue both wave sets up front (tiny ~2KB JSON) so Today's Shift can pick from all 10 shifts immediately.
   const primaryWavesFetch = fetch(urlOpts.wavesUrl);
+  const variantWavesPromise = !urlOpts.hasCustomWavesUrl
+    ? tryLoadOptionalWaves(VARIANT_WAVES_URL)
+    : Promise.resolve(null);
   gameAudio.preloadRaw();
 
   try {
@@ -1924,6 +2417,7 @@ async function boot() {
       throw new Error(`Invalid waves: ${errors.join('; ')}`);
     }
     uiState.waveSets = [{ key: 'day', waves: wavesA }];
+    uiState.waveSetsByKey = { day: wavesA };
     uiState.nextWaveSetIndex = 0;
     uiState.wavesLoaded = true;
     resolveWavesReady(uiState.waveSets);
@@ -1931,17 +2425,18 @@ async function boot() {
       updatePlayButtonUi();
     }
 
-    // Load the alternate wave set in the background; it isn't needed until Run 2.
-    if (!urlOpts.hasCustomWavesUrl) {
-      tryLoadOptionalWaves(VARIANT_WAVES_URL).then((wavesB) => {
-        if (wavesB) {
-          uiState.waveSets.push({ key: 'night', waves: wavesB });
-        }
-      });
+    const wavesB = await variantWavesPromise;
+    if (wavesB) {
+      uiState.waveSets.push({ key: 'night', waves: wavesB });
+      uiState.waveSetsByKey.night = wavesB;
     }
+    uiState.allWavesLoaded = true;
+    resolveAllWavesReady(uiState.waveSets);
+    updatePlayButtonUi();
   } catch (err) {
     uiState.wavesError = err;
     resolveWavesReady(null);
+    resolveAllWavesReady(null);
     errorCopy.textContent = `Could not load ${urlOpts.wavesUrl}: ${err.message}`;
     overlayError.classList.remove('hidden');
   }
